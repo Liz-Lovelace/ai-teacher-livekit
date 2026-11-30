@@ -177,7 +177,9 @@ async def main() -> None:
     ap.add_argument("--persona-file", default="")
     ap.add_argument("--lesson", default="")
     args = ap.parse_args()
-    persona = Path(args.persona_file).read_text() if args.persona_file else args.persona
+    persona = (
+        Path(args.persona_file).read_text(encoding="utf-8") if args.persona_file else args.persona
+    )
     if not persona.strip():
         sys.exit("say who the student is: --persona or --persona-file")
     if args.lesson:

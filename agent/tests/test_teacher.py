@@ -178,9 +178,11 @@ async def test_a_class_record_is_written_as_it_happens(tmp_path: Any) -> None:
         teacher.on_chat("a", "4")
 
     await run(teacher, decider, during)
-    kinds = [json.loads(line)["kind"] for line in record.read_text().splitlines()]
+    kinds = [json.loads(line)["kind"] for line in record.read_text(encoding="utf-8").splitlines()]
     assert "chat" in kinds and "wrote" in kinds
-    assert any(json.loads(ln).get("text") == "4" for ln in record.read_text().splitlines())
+    assert any(
+        json.loads(ln).get("text") == "4" for ln in record.read_text(encoding="utf-8").splitlines()
+    )
 
 
 async def test_an_answer_just_after_a_wait_is_still_an_answer() -> None:
@@ -263,7 +265,7 @@ async def test_a_turn_with_nothing_heard_is_followed_up() -> None:
 def test_your_own_prompts_are_used_instead_of_ours(tmp_path: Any, monkeypatch: Any) -> None:
     from lecturer.teaching.teacher import prompt
 
-    (tmp_path / "writer.md").write_text("Teach like this.")
+    (tmp_path / "writer.md").write_text("Teach like this.", encoding="utf-8")
     monkeypatch.setenv("CH_PROMPTS_DIR", str(tmp_path))
     assert prompt("writer.md") == "Teach like this."
     assert "You plan the rest of a live class" in prompt("planner.md")  # not in the folder

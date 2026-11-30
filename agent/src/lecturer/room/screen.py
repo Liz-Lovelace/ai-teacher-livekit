@@ -38,7 +38,10 @@ import logging
 import os
 import shutil
 import socket
+import subprocess
+import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -54,6 +57,12 @@ FPS = 8
 MAX_TABS = 12
 MAX_ADDRESS, MAX_TITLE = 300, 120
 MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+# Where Windows keeps Chrome, and Edge, which is a Chromium and comes with Windows.
+WINDOWS_CHROMES = (
+    r"Google\Chrome\Application\chrome.exe",
+    r"Microsoft\Edge\Application\msedge.exe",
+)
+WINDOWS_FOLDERS = ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")
 
 
 class ScreenError(RuntimeError):
@@ -61,7 +70,8 @@ class ScreenError(RuntimeError):
 
 
 def find_chrome() -> str:
-    """CH_CHROME if set; else a Chrome or Chromium on the PATH; else where a Mac keeps it."""
+    """CH_CHROME if set; else a Chrome or Chromium on the PATH; else where a Mac or
+    Windows keeps it (on Windows, Edge if there is no Chrome)."""
     chosen = os.environ.get("CH_CHROME", "").strip()
     if chosen:
         if os.path.exists(chosen):
@@ -72,6 +82,12 @@ def find_chrome() -> str:
             return path
     if os.path.exists(MAC_CHROME):
         return MAC_CHROME
+    if sys.platform == "win32":
+        for chrome in WINDOWS_CHROMES:
+            for folder in WINDOWS_FOLDERS:
+                path = os.path.join(os.environ.get(folder, ""), chrome)
+                if os.path.isabs(path) and os.path.exists(path):
+                    return path
     raise ScreenError("no Chrome found: set CH_CHROME to its path")
 
 
@@ -116,6 +132,68 @@ class Tab:
     url: str = ""
     title: str = ""
     used: bool = False  # False for the empty tab the browser starts with
+
+
+async def start_chrome(
+    chrome: str, flags: list[str], commands: int, replies: int
+) -> asyncio.subprocess.Process:
+    """Start Chrome, reading commands from one pipe and writing replies to another."""
+    if sys.platform == "win32":
+        # Chrome is told the pipes' handles, and inherits those and its output only.
+        import msvcrt
+
+        handles = [msvcrt.get_osfhandle(fd) for fd in (commands, replies)]
+        for handle in handles:
+            os.set_handle_inheritable(handle, True)
+        return await asyncio.create_subprocess_exec(
+            chrome,
+            "--remote-debugging-pipe",
+            f"--remote-debugging-io-pipes={handles[0]},{handles[1]}",
+            *flags,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+            startupinfo=subprocess.STARTUPINFO(lpAttributeList={"handle_list": handles}),
+        )
+    # Chrome reads commands on its descriptor 3 and writes replies on 4. A small
+    # shell line puts our two pipes there.
+    return await asyncio.create_subprocess_exec(
+        "/bin/sh",
+        "-c",
+        f'exec "$0" "$@" 3<&{commands} 4>&{replies}',
+        chrome,
+        "--remote-debugging-pipe",
+        *flags,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.PIPE,
+        pass_fds=(commands, replies),
+    )
+
+
+async def read_pipe(fd: int) -> asyncio.StreamReader:
+    """A stream of what comes out of a pipe. It closes the pipe when that ends."""
+    loop = asyncio.get_running_loop()
+    stream = asyncio.StreamReader(limit=64 * 1024 * 1024)
+    if sys.platform != "win32":
+        await loop.connect_read_pipe(
+            lambda: asyncio.StreamReaderProtocol(stream), os.fdopen(fd, "rb", 0)
+        )
+        return stream
+
+    # asyncio cannot wait on this kind of pipe on Windows, so a thread does. It ends
+    # when Chrome does, as that closes the other end.
+    def read() -> None:
+        with contextlib.suppress(RuntimeError):  # the loop has closed
+            try:
+                while data := os.read(fd, 1 << 16):
+                    loop.call_soon_threadsafe(stream.feed_data, data)
+            except OSError:
+                pass
+            finally:
+                os.close(fd)
+                loop.call_soon_threadsafe(stream.feed_eof)
+
+    threading.Thread(target=read, name="chrome-replies", daemon=True).start()
+    return stream
 
 
 class ScreenShare:
@@ -227,8 +305,13 @@ class ScreenShare:
                     self._chrome.kill()
         self._chrome = None
         if self._profile:
-            shutil.rmtree(self._profile, ignore_errors=True)
-            self._profile = None
+            profile, self._profile = self._profile, None
+            for _ in range(10):
+                shutil.rmtree(profile, ignore_errors=True)
+                if not os.path.exists(profile):
+                    break
+                # Windows keeps a file while Chrome's last processes have it open.
+                await asyncio.sleep(0.3)
         self.tabs, self.active = [], 0
         self._showing = False
         self._jpeg = self._frame = None
@@ -347,15 +430,13 @@ class ScreenShare:
     async def _launch(self) -> None:
         video_w, video_h = self._shape[0], self._shape[1]
         self._profile = tempfile.mkdtemp(prefix="ch-screen-")
-        # Chrome reads commands on its descriptor 3 and writes replies on 4. A small
-        # shell line puts our two pipes there. With a pipe there is no network port
-        # for anything else to connect to, and Chrome exits when the pipe closes,
-        # which it does if this process dies for any reason.
+        # With a pipe there is no network port for anything else to connect to, and
+        # Chrome exits when the pipe closes, which it does if this process dies for
+        # any reason.
         to_chrome_r, to_chrome_w = os.pipe()
         from_chrome_r, from_chrome_w = os.pipe()
         flags = [
             "--headless=new",
-            "--remote-debugging-pipe",
             f"--user-data-dir={self._profile}",
             "--window-size=1280,1080",
             "--hide-scrollbars",
@@ -373,16 +454,11 @@ class ScreenShare:
                 os.close(fd)
             raise
         try:
-            self._chrome = await asyncio.create_subprocess_exec(
-                "/bin/sh",
-                "-c",
-                f'exec "$0" "$@" 3<&{to_chrome_r} 4>&{from_chrome_w}',
-                chrome,
-                *flags,
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.PIPE,
-                pass_fds=(to_chrome_r, from_chrome_w),
-            )
+            self._chrome = await start_chrome(chrome, flags, to_chrome_r, from_chrome_w)
+        except BaseException:
+            os.close(to_chrome_w)
+            os.close(from_chrome_r)
+            raise
         finally:
             os.close(to_chrome_r)
             os.close(from_chrome_w)
@@ -391,11 +467,7 @@ class ScreenShare:
         assert self._chrome.stderr
         self._spawn(self._drain(self._chrome.stderr))
 
-        loop = asyncio.get_running_loop()
-        replies = asyncio.StreamReader(limit=64 * 1024 * 1024)
-        await loop.connect_read_pipe(
-            lambda: asyncio.StreamReaderProtocol(replies), os.fdopen(from_chrome_r, "rb", 0)
-        )
+        replies = await read_pipe(from_chrome_r)
         self._running = True
         self._spawn(self._read(replies))
 

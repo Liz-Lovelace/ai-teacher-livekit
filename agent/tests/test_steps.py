@@ -69,7 +69,8 @@ def test_a_segment_loads_from_a_lessons_folder(tmp_path, monkeypatch):
     course.mkdir()
     (course / "a-lesson.seg").write_text(
         "---\nid: a-lesson\ncourse: a-course\ntitle: A lesson\n---\n"
-        "title: A lesson\nsay: One.\nwrite a: x\nsay: Two.\n"
+        "title: A lesson\nsay: One.\nwrite a: x\nsay: Two.\n",
+        encoding="utf-8",
     )
     # The first folder listed that has the file wins; an empty one is passed over.
     empty = tmp_path / "empty"
@@ -308,7 +309,7 @@ def test_a_log_note_can_have_a_field_called_kind(tmp_path):
     events = ClassEvents(SimpleNamespace(), log_path=tmp_path / "log.jsonl")  # type: ignore[arg-type]
     events.note("question", kind="simple", what="a field called what", label_ms=3)
     events.close()
-    line = json.loads((tmp_path / "log.jsonl").read_text())
+    line = json.loads((tmp_path / "log.jsonl").read_text(encoding="utf-8"))
     assert line["type"] == "note.question" and line["kind"] == "simple" and line["what"]
 
 
@@ -321,7 +322,7 @@ def test_every_step_the_writer_is_told_of_is_one_the_parser_knows() -> None:
     from lecturer.script.steps import StepParser
 
     prompt = Path(__file__).resolve().parents[1] / "src/lecturer/teaching/prompts/writer.md"
-    told = prompt.read_text().split("# What you write", 1)[1]
+    told = prompt.read_text(encoding="utf-8").split("# What you write", 1)[1]
     verbs = set(re.findall(r"^    ([a-z]+)\b[^:\n]*:", told, re.MULTILINE))
     teachers_own = {"at", "why", "work", "aside", "kept", "expect", "end", "replan", "part"}
     assert {"say", "write", "pause", "split"} <= verbs  # the list was found
@@ -340,7 +341,8 @@ def test_the_lesson_check_passes_the_example_and_names_what_is_wrong(tmp_path, m
     course.mkdir()
     (course / "bad.seg").write_text(
         "---\nid: bad\ncourse: x\ntitle: Bad\nminutes: 5\n---\n"
-        "part: 1 | One | must | 5\nsay: Hello.\nslides: x/nope\nimage: missing.png\n"
+        "part: 1 | One | must | 5\nsay: Hello.\nslides: x/nope\nimage: missing.png\n",
+        encoding="utf-8",
     )
     monkeypatch.setenv("CH_LESSONS_DIR", str(tmp_path))
     problems = [t for kind, t in check("x/bad") if kind == "problem"]

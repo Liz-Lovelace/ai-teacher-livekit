@@ -105,7 +105,7 @@ async def run(
 
 
 def lessons() -> dict[str, tuple[str, list[dict[str, Any]]]]:
-    found = {name: ((LESSONS / f"{name}.seg").read_text(), []) for name in RECORDED}
+    found = {name: ((LESSONS / f"{name}.seg").read_text(encoding="utf-8"), []) for name in RECORDED}
     return {**found, "polls": (POLL, []), "stage": (STAGE, FLOOR)}
 
 
@@ -123,8 +123,8 @@ async def test_the_lecturer_comes_to_the_recorded_state(
     if os.environ.get("CH_RECORD_STATE"):
         SHARED.mkdir(exist_ok=True)
         record = {"start": start, "events": sent, "state": state}
-        path.write_text(json.dumps(record, indent=1) + "\n")
-    recorded = json.loads(path.read_text())
+        path.write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
+    recorded = json.loads(path.read_text(encoding="utf-8"))
     assert start == recorded["start"]
     assert [e["type"] for e in sent] == [e["type"] for e in recorded["events"]]
     assert state == recorded["state"]

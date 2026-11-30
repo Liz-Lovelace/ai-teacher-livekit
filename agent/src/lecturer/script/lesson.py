@@ -27,7 +27,8 @@ knows besides the script. `load_prep` gathers all of it for the live lecturer.
 
 Nothing here names a lesson. A lesson is found by its name, `<course>/<lesson>`, in
 the lessons folders: `lessons/` at the top of the repo, or the folders listed in
-CH_LESSONS_DIR (several are separated by `:`, and the first that has the file wins).
+CH_LESSONS_DIR (several are separated by `:`, or `;` on Windows, and the first that
+has the file wins).
 """
 
 from __future__ import annotations
@@ -149,12 +150,12 @@ def parse_segment(text: str) -> Segment:
 
 def load_segment(name: str) -> Segment:
     """Load the script `<name>.seg`, where the name is `<course>/<lesson>`."""
-    return parse_segment(lesson_file(f"{name}.seg").read_text())
+    return parse_segment(lesson_file(f"{name}.seg").read_text(encoding="utf-8"))
 
 
 def load_prep(name: str) -> Prep:
     """Load a lesson's script, its notes and its deck, for the live lecturer."""
-    script = lesson_file(f"{name}.seg").read_text()
+    script = lesson_file(f"{name}.seg").read_text(encoding="utf-8")
     segment = parse_segment(script)
     notes = lesson_file(f"{name}.notes.md")
     # The deck is whichever one the script loads first.
@@ -163,6 +164,6 @@ def load_prep(name: str) -> Prep:
     return Prep(
         segment=segment,
         script=script,
-        notes=notes.read_text() if notes.exists() else "",
-        deck=deck_file.read_text() if deck_file and deck_file.exists() else "",
+        notes=notes.read_text(encoding="utf-8") if notes.exists() else "",
+        deck=deck_file.read_text(encoding="utf-8") if deck_file and deck_file.exists() else "",
     )

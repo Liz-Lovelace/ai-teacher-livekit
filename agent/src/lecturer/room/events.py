@@ -118,7 +118,7 @@ class ClassEvents:
         self._tasks: set[asyncio.Task[None]] = set()
         if log_path:
             log_path.parent.mkdir(parents=True, exist_ok=True)
-            self._log = log_path.open("a", buffering=1)
+            self._log = log_path.open("a", buffering=1, encoding="utf-8")
 
         # live state: what a snapshot is made from
         self.board = Board()

@@ -94,6 +94,13 @@ later). From the top of the repo:
     (cd web && pnpm install && cp -n .env.example .env.local)
     dev/stack.sh
 
+On Windows, in PowerShell (with `livekit-server.exe`, from
+[LiveKit's releases](https://github.com/livekit/livekit/releases), on the PATH):
+
+    cd agent; uv sync; if (!(Test-Path .env.local)) { cp .env.example .env.local }; cd ..
+    cd web; pnpm install; if (!(Test-Path .env.local)) { cp .env.example .env.local }; cd ..
+    powershell -ExecutionPolicy Bypass -File dev\stack.ps1
+
 Then open http://localhost:4072. It lists every lesson it finds, with a link to
 join each one (a new class starts a few seconds after you join), and to join as
 the helper. Try the example lesson, `example/cone`.
@@ -112,6 +119,11 @@ and use a lesson's "taught live" link. `agent/.env.example` lists every setting,
 shows what each job is set to and tries each model once.
 
 Ports: 4070 LiveKit, 4071 media, 4072 web.
+
+To use LiveKit Cloud (or any other LiveKit server) instead of a local one, put its
+`LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` in both `.env.local` files,
+and start with `dev/stack.sh --no-livekit` (on Windows, `dev\stack.ps1 -NoLiveKit`).
+The lecturer and the web app still run on your machine.
 
 ### A voice
 

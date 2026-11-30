@@ -426,8 +426,12 @@ class Sim:
             *[f"- {s.handle}: {s.persona}" for s in self.sim_students],
             "",
         ]
-        path.write_text("\n".join(head + [line + "  " for line in self.lines]) + "\n")
-        path.with_suffix(".json").write_text(json.dumps(self.measures(teacher), indent=2) + "\n")
+        path.write_text(
+            "\n".join(head + [line + "  " for line in self.lines]) + "\n", encoding="utf-8"
+        )
+        path.with_suffix(".json").write_text(
+            json.dumps(self.measures(teacher), indent=2) + "\n", encoding="utf-8"
+        )
         return path
 
 
@@ -437,7 +441,9 @@ def main() -> None:
     parser.add_argument("--speed", type=float, default=2.0, help="class time per real second")
     parser.add_argument("--no-planner", action="store_true")
     args = parser.parse_args()
-    sim = Sim(json.loads(Path(args.scenario).read_text()), args.speed, not args.no_planner)
+    sim = Sim(
+        json.loads(Path(args.scenario).read_text(encoding="utf-8")), args.speed, not args.no_planner
+    )
     sim.args_scenario = args.scenario  # type: ignore[attr-defined]
     path = asyncio.run(sim.run())
     print(f"\nwritten to {path}")

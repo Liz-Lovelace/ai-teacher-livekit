@@ -31,13 +31,14 @@ CLIP = {"kind": "file", "id": "test/test-clip.mp4", "form": ""}
 
 async def main() -> int:
     room = sys.argv[1] if len(sys.argv) > 1 else f"media-{int(time.time()) % 10000}"
-    await ensure_lecturer(room, {"lesson": "test/media", "start_delay": 1})
+    # Long enough for Ada to be caught up first: what is in her snapshot is not in `seen`.
+    await ensure_lecturer(room, {"lesson": "test/media", "start_delay": 5})
     ada = Student("Ada")
     await ada.join(room)
     late = Student("Late")
 
     async def join_late() -> None:
-        await asyncio.sleep(22)
+        await asyncio.sleep(26)
         await late.join(room)
 
     joining = asyncio.create_task(join_late())

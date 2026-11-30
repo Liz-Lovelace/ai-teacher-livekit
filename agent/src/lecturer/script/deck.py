@@ -120,7 +120,7 @@ def parse_deck(text: str, folder: str) -> dict[str, Any]:
 @lru_cache(maxsize=32)
 def load_deck(name: str) -> dict[str, Any]:
     """Load the deck `<name>.deck`, where the name is `<course>/<deck>`."""
-    return parse_deck(lesson_file(f"{name}.deck").read_text(), name.split("/")[0])
+    return parse_deck(lesson_file(f"{name}.deck").read_text(encoding="utf-8"), name.split("/")[0])
 
 
 if __name__ == "__main__":

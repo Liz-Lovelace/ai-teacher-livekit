@@ -96,11 +96,12 @@ def variant(name: str) -> tuple[dict[str, str], list[str]]:
 def run(scenario: str, name: str, n: int, speed: float) -> Path | None:
     env_over, flags = variant(name)
     label = f"{name.replace('=', '-').replace(':', '-').replace('/', '-')}-r{n}"
-    env = {**os.environ, **env_over, "CH_SIM_LABEL": label}
+    # PYTHONUTF8: on Windows, what it prints would otherwise not be UTF-8.
+    env = {**os.environ, **env_over, "CH_SIM_LABEL": label, "PYTHONUTF8": "1"}
     cmd = ["uv", "run", "python", str(ROOT / "dev/eval/sim_class.py"), scenario]
     cmd += ["--speed", str(speed), *flags]
     print(f"running {label} ...", flush=True)
-    done = subprocess.run(cmd, cwd=ROOT / "agent", env=env, capture_output=True, text=True)
+    done = subprocess.run(cmd, cwd=ROOT / "agent", env=env, capture_output=True, encoding="utf-8")
     for line in reversed(done.stdout.splitlines()):
         if line.startswith("written to "):
             return Path(line.removeprefix("written to ").strip())
@@ -114,7 +115,7 @@ async def judge(transcript: Path) -> dict[str, Any]:
         return {}
     reply = await model.complete(
         RUBRIC,
-        [{"role": "user", "content": transcript.read_text()[:180_000]}],
+        [{"role": "user", "content": transcript.read_text(encoding="utf-8")[:180_000]}],
         max_tokens=1500,
         retries=1,
     )
@@ -156,7 +157,7 @@ async def main() -> None:
             path = run(args.scenario, name, n, args.speed)
             if path is None:
                 continue
-            measures = json.loads(path.with_suffix(".json").read_text())
+            measures = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
             scores = await judge(path) if args.judge else {}
             results.append((f"{name} #{n}", path, measures, scores))
     head = ["run", "minutes", "parts", "waits", "early/cut", "answers/right", "bad", "fallback"]
@@ -183,7 +184,7 @@ async def main() -> None:
                 lines.append(f"- {key}: {s[key].get('score')}: {s[key].get('why', '')}")
         lines.append("")
     out = ROOT / "logs" / "sims" / f"compare-{time.strftime('%Y%m%d-%H%M%S')}.md"
-    out.write_text("\n".join(lines) + "\n")
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines[: 4 + len(results)]))
     print(f"\nwritten to {out}")
 

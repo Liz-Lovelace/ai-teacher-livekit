@@ -2,8 +2,8 @@
 //
 // Nothing here names a lesson. A lesson is `<course>/<lesson>`, found in the lessons
 // folders: `lessons/` at the top of the repo, or the folders listed in CH_LESSONS_DIR
-// (several are separated by `:`, and the first that has the file wins). The lecturer
-// looks in the same places (`agent/src/lecturer/script/lesson.py`).
+// (several are separated by `:`, or `;` on Windows, and the first that has the file
+// wins). The lecturer looks in the same places (`agent/src/lecturer/script/lesson.py`).
 
 import { access, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';

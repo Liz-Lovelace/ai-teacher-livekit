@@ -288,7 +288,7 @@ def newest_log(room: str) -> list[dict[str, Any]]:
     files = sorted(glob.glob(os.path.join(root, f"{room}-*.jsonl")))
     if not files:
         return []
-    with open(files[-1]) as f:
+    with open(files[-1], encoding="utf-8") as f:
         return [json.loads(line) for line in f]
 
 

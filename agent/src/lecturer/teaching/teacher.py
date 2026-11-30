@@ -77,8 +77,8 @@ def prompt(name: str) -> str:
     (`prompts/`, which are one way to teach, not the only one)."""
     own = os.environ.get("CH_PROMPTS_DIR", "").strip()
     if own and (Path(own).expanduser() / name).is_file():
-        return (Path(own).expanduser() / name).read_text()
-    return (PROMPTS / name).read_text()
+        return (Path(own).expanduser() / name).read_text(encoding="utf-8")
+    return (PROMPTS / name).read_text(encoding="utf-8")
 
 
 LOW_SECONDS = 9.0  # ask for more when less than this much speech is waiting
@@ -343,7 +343,7 @@ class Teacher:
         self.trace.append(entry)
         if self._record_file is not None:
             try:
-                with self._record_file.open("a") as f:
+                with self._record_file.open("a", encoding="utf-8") as f:
                     f.write(json.dumps(entry, default=str) + "\n")
             except OSError:
                 logger.exception("could not write the class record")

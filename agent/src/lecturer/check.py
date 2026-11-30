@@ -79,7 +79,7 @@ def check(name: str) -> list[tuple[str, str]]:
             out.append(("problem", f"slides `{deck}` are loaded, but there is no {deck}.deck"))
             continue
         try:
-            parsed = parse_deck(path.read_text(), deck.split("/")[0])
+            parsed = parse_deck(path.read_text(encoding="utf-8"), deck.split("/")[0])
         except DeckError as e:
             out.append(("problem", f"the slides {deck}.deck do not read: {e}"))
             continue

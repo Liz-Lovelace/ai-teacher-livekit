@@ -138,6 +138,7 @@ async def test_a_ready_line_is_said_next_and_can_start_a_hold():
 
 async def test_a_reaction_is_noted_and_done_from_everyone_ends_the_pause():
     """The reaction code against the real event log's note(), which once clashed."""
+    import os
     from pathlib import Path
     from types import SimpleNamespace
 
@@ -146,7 +147,7 @@ async def test_a_reaction_is_noted_and_done_from_everyone_ends_the_pause():
 
     student = SimpleNamespace(identity="a", kind=0, attributes={})
     room = SimpleNamespace(remote_participants={"a": student}, local_participant=None)
-    events = ClassEvents(room, log_path=Path("/dev/null"))  # type: ignore[arg-type]
+    events = ClassEvents(room, log_path=Path(os.devnull))  # type: ignore[arg-type]
     ended: list[bool] = []
     decider = SimpleNamespace(end_pause=lambda: ended.append(True))
     reactions = Reactions(room, events, decider)  # type: ignore[arg-type]

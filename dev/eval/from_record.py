@@ -103,7 +103,11 @@ async def main() -> None:
     ap.add_argument("--students", type=int, default=0, help="if more were there than typed")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
-    record = [json.loads(ln) for ln in Path(args.record).read_text().splitlines() if ln.strip()]
+    record = [
+        json.loads(ln)
+        for ln in Path(args.record).read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    ]
     by_student = moments(record)
     if not by_student:
         sys.exit("nobody typed or pressed anything in this record")
@@ -124,7 +128,7 @@ async def main() -> None:
     }
     if args.minutes:
         scenario["minutes"] = args.minutes
-    Path(args.out).write_text(json.dumps(scenario, indent=2) + "\n")
+    Path(args.out).write_text(json.dumps(scenario, indent=2) + "\n", encoding="utf-8")
     print(f"written to {args.out}")
 
 
