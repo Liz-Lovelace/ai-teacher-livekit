@@ -380,7 +380,10 @@ def _fit(values: list[float], marked: list[dict[str, Any]]) -> tuple[float, floa
 def parse_table(text: str) -> dict[str, Any]:
     """What a `table` line draws: {"rows": [[cell, ...], ...]}, the first row its
     heading. Every row is made as long as the longest."""
-    rows = [[cell.strip() for cell in row.split("|")] for row in re.split(r"\s/\s", text)]
+    rows = [
+        [cell.strip() for cell in re.split(r"\|" + _OUTSIDE_MATHS, row)]
+        for row in re.split(r"\s/\s" + _OUTSIDE_MATHS, text)
+    ]
     rows = [row for row in rows if any(row)]
     if len(rows) < 2:
         raise FigureError("a table needs a heading row and one more, with / between rows")
@@ -395,7 +398,11 @@ def parse_table(text: str) -> dict[str, Any]:
 
 
 _DIRECTIONS = ("LR", "RL", "TD", "TB", "BT")
-_LINK = re.compile(r"--+>|--+|==+>|-\.+->")
+_LINK = re.compile(r"<?(?:--+>|--+|==+>|-\.+->)")  # <--> is an arrow both ways
+# A label: in quotes, in a box's brackets, or between bars on an arrow.
+_LABEL = re.compile(r'"[^"]*"|\[[^\]]*\]|\([^)]*\)|\{[^}]*\}|\|[^|]*\|')
+# A | or a / that is not inside maths ($...$): one with a whole number of $ pairs after it.
+_OUTSIDE_MATHS = r"(?=(?:[^$]*\$[^$]*\$)*[^$]*$)"
 
 
 def parse_flowchart(text: str) -> str:
@@ -431,7 +438,8 @@ def parse_flowchart(text: str) -> str:
             raise FigureError("a flowchart's labels are plain words")
         if re.search(r"\b(?:https?|data|javascript)\s*:", statement, re.IGNORECASE):
             raise FigureError("a flowchart cannot hold an address")
-        if re.search(r"(?:^|[\s>|])end(?:$|[\s\[({-])", statement):
+        # Only a box's name: the word is fine inside a label ("The end of it").
+        if re.search(r"(?:^|[\s>])end(?:$|[\s-])", _LABEL.sub(" ", statement)):
             raise FigureError("a box cannot be called `end`: call it something else")
     return "\n".join([f"graph {direction}", *statements])
 

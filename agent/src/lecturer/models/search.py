@@ -82,7 +82,8 @@ class Search:
                 rows = await getattr(self, f"_{self.service}")(http, question)
         except TimeoutError:
             raise ModelError(f"the search did not answer in {timeout:g} s") from None
-        except (aiohttp.ClientError, ValueError, KeyError, TypeError) as e:
+        # AttributeError: an answer that is JSON, but not of the shape expected.
+        except (aiohttp.ClientError, ValueError, KeyError, TypeError, AttributeError) as e:
             raise ModelError(f"the search failed: {e}") from None
         found = [f for f in (_found(*row) for row in rows) if f is not None]
         return found[:MOST_RESULTS]

@@ -530,3 +530,16 @@ def test_a_copy_of_the_stage_does_not_write_on_the_stage() -> None:
     ahead.apply({"type": "slides.erase", "id": "a"})
     assert stage.snapshot() == before
     assert [ln["id"] for ln in stage.ink[1]] == ["a"] and stage.ink[1][0]["marks"] == {}
+
+
+def test_the_word_end_is_fine_in_a_label_and_an_arrow_may_go_both_ways() -> None:
+    assert "B[The end of it]" in parse_flowchart("A[Start] --> B[The end of it]")
+    assert "|end|" in parse_flowchart("A -->|end| B")
+    assert parse_flowchart("A <--> B") == "graph LR\nA <--> B"
+    for bad in ("A --> end", "end --> A", "A --> end[Stop]", "A[<b>x</b>] --> B"):
+        with pytest.raises(FigureError):
+            parse_flowchart(bad)
+
+
+def test_a_bar_or_a_slash_inside_maths_does_not_split_a_table() -> None:
+    assert parse_table("x | $|x|$ / $a / b$ | 1")["rows"] == [["x", "$|x|$"], ["$a / b$", "1"]]

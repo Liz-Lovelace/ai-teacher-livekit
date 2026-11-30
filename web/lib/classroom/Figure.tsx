@@ -44,7 +44,15 @@ export function isPlot(figure: unknown): figure is PlotFigure {
   const f = figure as PlotFigure | null;
   const pair = (r: unknown) =>
     Array.isArray(r) && r.length === 2 && r.every((n) => Number.isFinite(n)) && r[0] < r[1];
-  return !!f && pair(f.x) && pair(f.y) && Array.isArray(f.curves) && Array.isArray(f.points);
+  return (
+    !!f &&
+    pair(f.x) &&
+    pair(f.y) &&
+    Array.isArray(f.curves) &&
+    f.curves.every((curve) => !!curve && Array.isArray(curve.points)) &&
+    Array.isArray(f.points) &&
+    f.points.every((point) => !!point)
+  );
 }
 
 export function isTable(figure: unknown): figure is TableFigure {

@@ -180,3 +180,14 @@ def test_search_is_off_unless_a_service_is_named(monkeypatch: pytest.MonkeyPatch
     assert searching.search() is not None
     monkeypatch.setenv("CH_SEARCH", "google")
     assert "no search service called google" in describe()[1]
+
+
+async def test_an_answer_of_the_wrong_shape_is_a_failed_search(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def wrong(self: Search, http: object, q: str) -> list[object]:
+        return [row.get("title") for row in ["not a row"]]  # type: ignore[attr-defined]
+
+    monkeypatch.setattr(Search, "_searxng", wrong)
+    with pytest.raises(ModelError):
+        await Search("searxng", url="http://localhost:1").find("anything")
