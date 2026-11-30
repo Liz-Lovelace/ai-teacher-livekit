@@ -173,6 +173,16 @@ For another plugin, install it (`cd agent && uv add livekit-plugins-<name>`) and
 its class the same way. On a Mac, `CH_TTS=mac` uses the built-in `say` command, free,
 for trying things out.
 
+### Drawings it can check
+
+A diagram drawn during a class can be shown to the model that drew it, so that it can
+correct it. That needs one more package:
+
+    (cd agent && uv sync --extra draw)
+
+`uv sync` takes out any extra it is not given, so name them together if you use the
+OpenAI voice too: `uv sync --extra openai --extra draw`.
+
 ### With Docker
 
     cp -n agent/.env.example agent/.env.local
