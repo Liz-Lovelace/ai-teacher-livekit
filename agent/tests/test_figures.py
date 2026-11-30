@@ -3,6 +3,8 @@ lessons that are their notes alone."""
 
 from __future__ import annotations
 
+import itertools
+import json
 import math
 from pathlib import Path
 from typing import Any
@@ -133,6 +135,101 @@ def test_a_flat_line_still_has_a_range() -> None:
     assert low < 3 < high
 
 
+def joined(text: str) -> list[tuple[list[float], list[float]]]:
+    """The neighbouring points that a graph's first curve draws a line between."""
+    points = parse_plot(text)["curves"][0]["points"]
+    return [(a, b) for a, b in itertools.pairwise(points) if a and b]
+
+
+@pytest.mark.parametrize(
+    ("text", "poles"),
+    [
+        ("tan(x)", [-1.5 * math.pi, -0.5 * math.pi, 0.5 * math.pi, 1.5 * math.pi]),
+        ("tan(x) | y -100 to 100", [-0.5 * math.pi, 0.5 * math.pi]),
+        ("1/(x - 0.03)", [0.03]),
+        ("1/(x - 0.03) | y -1000 to 1000", [0.03]),  # both samples are well inside it
+        ("1/(x - 0.5147)^2 | y -1000 to 1000", [0.5147]),  # the larger jump is away from it
+        ("1/(x - 0.05)^2 | y 0 to 5000", [0.05]),  # up on both sides: no change of sign
+        ("1/(x - 0.03) | y -20 to 20", [0.03]),  # it leaves the graph part way there
+        ("abs(x - 0.03)/(x - 0.03)", [0.03]),  # a step
+    ],
+)
+def test_no_line_is_drawn_across_a_break_between_samples(text: str, poles: list[float]) -> None:
+    lines = joined(text)
+    for pole in poles:
+        assert not [(a, b) for a, b in lines if a[0] < pole < b[0]], pole
+        # And the curve is still drawn close up to it, on both sides.
+        assert any(pole - 0.07 < b[0] < pole for _, b in lines), pole
+        assert any(pole < a[0] < pole + 0.07 for a, _ in lines), pole
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "(x - 0.03)/sqrt((x - 0.03)^2 + 0.0000001)",  # steep, but it is joined up
+        "sin(100x)",
+        "1000x | y -5000 to 5000",
+        "e^x",
+        "abs(x - 0.03)",
+        "1/((x - 0.03)^2 + 0.01) | y 0 to 110",  # a narrow peak
+    ],
+)
+def test_a_steep_curve_is_not_broken(text: str) -> None:
+    assert None not in parse_plot(text)["curves"][0]["points"]
+
+
+def test_a_curve_with_many_breaks_is_still_small_to_send() -> None:
+    plot = parse_plot(",".join(["tan(50x)"] * 6))
+    assert len(json.dumps(plot)) < 100_000
+    for curve in plot["curves"]:
+        xs = [p[0] for p in curve["points"] if p]
+        assert xs == sorted(xs)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "1.5*10^308*sin(x)",
+        "x | points (0, 10^308) A, (1, -10^308) B",
+        "x | y 999999999.1 to 999999999.2",  # rounds to no height
+        "x | x 999999999.1 to 999999999.2",  # and to no width
+    ],
+)
+def test_a_graph_whose_ranges_cannot_be_sent_is_refused(text: str) -> None:
+    with pytest.raises(FigureError):
+        parse_plot(text)
+
+
+@pytest.mark.parametrize(
+    "points",
+    [
+        "(1, 2) A, (3 4) B, (5, 6) C",  # no comma
+        "(3 4) A, (5, 6) B",
+        "(1, 2) A, (3, 4, 5) B",
+        "(1, 2) A, (3, 4",
+        "(1, 2), ()",
+    ],
+)
+def test_a_point_that_cannot_be_read_is_not_left_out_quietly(points: str) -> None:
+    with pytest.raises(FigureError, match="points"):
+        parse_plot(f"x | points {points}")
+
+
+@pytest.mark.parametrize(
+    ("points", "read"),
+    [
+        ("(1, 2) A, (3, 4)", [(1, 2, "A"), (3, 4, "")]),
+        ("(1, 2) A (3, 4) B", [(1, 2, "A"), (3, 4, "B")]),  # no comma between them
+        ("(1, 2); (3, 4) B", [(1, 2, ""), (3, 4, "B")]),
+        ("(1, 2) A (the top), (3, 4) B", [(1, 2, "A"), (3, 4, "B")]),
+        ("(sqrt(4), 2(1 + 1)) A, (3, 4)", [(2, 4, "A"), (3, 4, "")]),
+    ],
+)
+def test_points_are_read(points: str, read: list[tuple[float, float, str]]) -> None:
+    marked = parse_plot(f"x | points {points}")["points"]
+    assert [(p["x"], p["y"], p["label"]) for p in marked] == read
+
+
 # -- tables and flowcharts --------------------------------------------------------------
 
 
@@ -142,6 +239,38 @@ def test_a_table_is_rows_of_cells() -> None:
     for bad in ("only one row | 2", "a / b", " | / | "):
         with pytest.raises(FigureError):
             parse_table(bad)
+
+
+@pytest.mark.parametrize(
+    ("text", "rows"),
+    [
+        (
+            "item | price / pen | $2 / book | 10",
+            [["item", "price"], ["pen", "$2"], ["book", "10"]],
+        ),
+        (
+            "item | price / pen | $2 / book | $10",
+            [["item", "price"], ["pen", "$2"], ["book", "$10"]],
+        ),
+        ("item|was|now / pen|$2|$1.50", [["item", "was", "now"], ["pen", "$2", "$1.50"]]),
+        ("a | $ / b | $", [["a", "$"], ["b", "$"]]),  # a unit on its own
+        # Prices beside maths, either way round.
+        ("price | f / $2 | $x / y$", [["price", "f"], ["$2", "$x / y$"]]),
+        ("f | price / $|x|$ | $2", [["f", "price"], ["$|x|$", "$2"]]),
+        ("a|b / $2|$x$", [["a", "b"], ["$2", "$x$"]]),
+        # Maths keeps its own bars and slashes.
+        ("f | g / $|x|$ | $a / b$", [["f", "g"], ["$|x|$", "$a / b$"]]),
+        ("f | g / $1 / 2$ | $ |x| + 1 $", [["f", "g"], ["$1 / 2$", "$ |x| + 1 $"]]),
+        ("f | g / $ a / b $ | 1", [["f", "g"], ["$ a / b $", "1"]]),
+        ("a | b / speed $v = d / t$ here | 1", [["a", "b"], ["speed $v = d / t$ here", "1"]]),
+        # A dollar can always be written as \$, and in maths that is left to the maths.
+        (r"a | b / \$5 | US\$ / c | d", [["a", "b"], ["$5", "US$"], ["c", "d"]]),
+        (r"a | b / $\$5 / x$ | 1", [["a", "b"], [r"$\$5 / x$", "1"]]),
+        (r"a | b / c\|d", [["a", "b"], ["c\\", "d"]]),  # only a dollar is written so
+    ],
+)
+def test_prices_and_maths_in_a_table(text: str, rows: list[list[str]]) -> None:
+    assert parse_table(text)["rows"] == rows
 
 
 def test_a_flowchart_is_boxes_and_arrows_only() -> None:

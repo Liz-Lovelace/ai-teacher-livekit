@@ -6,7 +6,9 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
+import pytest
 from fakes import PretendPerson, PretendRoom, PretendVoice
+from livekit import rtc
 
 from lecturer.room.events import ClassEvents
 from lecturer.room.floor import Floor, person_of
@@ -40,6 +42,18 @@ async def test_one_vote_for_each_person() -> None:
         assert await vote(call(who, json.dumps({"poll": polls._id, "option": option}))) == "ok"
     # Ada's second vote replaced her first: two people, two votes.
     assert sorted(polls._counts()) == [0, 2]
+
+
+@pytest.mark.parametrize("option", ["-0.5", "0.9", "1.0", "true", "1e400", "NaN", '"1"', "null"])
+async def test_a_vote_is_the_number_of_an_option(option: str) -> None:
+    room = PretendRoom(ADA)
+    polls = Polls(room, ClassEvents(room))  # type: ignore[arg-type]
+    polls.register()
+    await polls.open("Which?", ["this", "that"])
+    vote = room.local_participant.rpc["ch.vote"]
+    with pytest.raises(rtc.RpcError):
+        await vote(call("ada__x1", f'{{"poll": "{polls._id}", "option": {option}}}'))
+    assert polls._counts() == [0, 0]
 
 
 async def test_one_hand_for_each_person() -> None:

@@ -62,16 +62,19 @@ def is_picture_file(text: str) -> bool:
 
 
 def seconds(text: str) -> float | None:
-    """`90`, `1:30`, `1:02:03`, or as addresses write it, `1m30s`. None if it is none."""
+    """`90`, `1:30`, `1:02:03`, or as addresses write it, `1m30s`. None if it is none.
+
+    No more than nine digits are read as one number. A student can paste an address
+    with hundreds, which would be infinity, or too long for Python to read at all."""
     text = text.strip().lower()
-    if re.fullmatch(r"\d+(\.\d+)?", text):
+    if re.fullmatch(r"\d{1,9}(\.\d+)?", text):
         return float(text)
-    if re.fullmatch(r"\d+(:\d{1,2}){1,2}", text):
+    if re.fullmatch(r"\d{1,9}(:\d{1,2}){1,2}", text):
         total = 0.0
         for piece in text.split(":"):
             total = total * 60 + int(piece)
         return total
-    m = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?", text)
+    m = re.fullmatch(r"(?:(\d{1,9})h)?(?:(\d{1,9})m)?(?:(\d{1,9})s)?", text)
     if m and any(m.groups()):
         return float(int(m[1] or 0) * 3600 + int(m[2] or 0) * 60 + int(m[3] or 0))
     return None

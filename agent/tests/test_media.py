@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -14,14 +15,17 @@ from aiohttp.test_utils import TestServer
 from fakes import PretendRoom, PretendVoice, until
 from test_teacher import make, run
 
+from lecturer.check import check
 from lecturer.models.images import ImageModel, picture_type
 from lecturer.models.providers import ModelError
 from lecturer.room.board import Board, board_events
 from lecturer.room.events import ClassEvents
 from lecturer.room.pictures import Pictures
+from lecturer.room.screen import ScreenShare, is_public_address
 from lecturer.room.stage import Stage, stage_events
-from lecturer.script.deck import parse_deck
-from lecturer.script.media import seconds, video_ref, videos_in
+from lecturer.script.deck import DeckError, load_deck, parse_deck
+from lecturer.script.lesson import load_prep, load_segment
+from lecturer.script.media import picture_file, seconds, video_ref, videos_in
 from lecturer.script.steps import StepError, parse_steps
 from lecturer.speech.decider import WATCHING, VoiceDecider, utterances_from_steps
 
@@ -67,6 +71,81 @@ def test_times_and_addresses_in_chat() -> None:
     ]
 
 
+LINK = "https://youtu.be/abcdefghijk?t="
+
+
+@pytest.mark.parametrize("tail", ["", "h", "m", "s", ":00", ".5"])
+@pytest.mark.parametrize("digits", [310, 400, 5000])
+def test_a_time_too_long_to_be_one_is_no_time(digits: int, tail: str) -> None:
+    written = "9" * digits + tail
+    assert seconds(written) is None
+    # The video itself can still be shown, from its start.
+    [(_, ref)] = videos_in(f"look {LINK}{written}")
+    assert (ref.id, ref.start) == ("abcdefghijk", 0)
+    with pytest.raises(StepError):
+        parse_steps(f"play: at {written}")
+
+
+def test_a_long_fraction_is_still_a_time() -> None:
+    assert seconds("1." + "3" * 40) == pytest.approx(4 / 3)
+
+
+def strictly(text: str) -> Any:
+    """Read JSON as a browser does, which has no Infinity or NaN."""
+
+    def refuse(word: str) -> None:
+        raise AssertionError(f"a browser cannot read {word}")
+
+    return json.loads(text, parse_constant=refuse)
+
+
+async def test_an_event_browsers_cannot_read_changes_nothing() -> None:
+    room = PretendRoom()
+    events = ClassEvents(room)  # type: ignore[arg-type]
+    src = {"kind": "youtube", "id": "abcdefghijk", "form": ""}
+    before = events.snapshot()
+    await events.emit({"type": "video.load", "src": src, "position": float("inf")})
+    assert events.snapshot() == before and room.local_participant.sent == []
+
+    # What came with it is still sent, with no gap in the numbers to wait on.
+    await events.emit(
+        {"type": "phase", "phase": "teaching"},
+        {"type": "video.load", "src": src, "position": float("nan")},
+        {"type": "video.load", "src": src, "position": 5.0},
+    )
+    [(message, _)] = room.local_participant.sent
+    assert [(e["seq"], e["type"]) for e in strictly(message)["events"]] == [
+        (1, "phase"),
+        (2, "video.load"),
+    ]
+    # Someone who joins now can read where the class has got to.
+    snapshot = strictly(json.dumps(events.snapshot()))
+    assert (snapshot["seq"], snapshot["stage"]["video"]["position"]) == (2, 5.0)
+
+
+async def test_a_message_with_an_endless_time_in_its_link_is_still_sorted() -> None:
+    teacher, _, decider = make([["at: 1", "pause: 30 What shall we watch?"], ["end:"]])
+    text = f"can we watch {LINK}{'9' * 400}h"
+    assert len(text) <= 500  # it fits in a chat message
+
+    async def look_up(_: Any) -> str:
+        return "a YouTube video"
+
+    teacher._look_up = look_up  # type: ignore[method-assign]
+
+    async def during() -> None:
+        await until(lambda: teacher._wait is not None)
+        wait = teacher._wait
+        assert wait is not None
+        teacher.on_chat("a", text)
+        # Sorted, so it counts as that student's answer.
+        await until(lambda: "a" in wait.answers)
+        teacher.on_reaction("a", "done")
+        teacher.on_reaction("b", "done")
+
+    await run(teacher, decider, during)
+
+
 def test_the_steps_for_pictures_and_video() -> None:
     steps = parse_steps(
         """
@@ -92,6 +171,67 @@ def test_the_steps_for_pictures_and_video() -> None:
     ):
         with pytest.raises(StepError):
             parse_steps(bad)
+
+
+@pytest.mark.parametrize(
+    ("file", "found"),
+    [
+        ("cell.png", "bio/cell.png"),
+        ("cell.GIF", "bio/cell.GIF"),
+        ("other/cell.gif", "other/cell.gif"),
+        ("caf\u00e9.png", None),  # the web app does not serve it
+        ("../cell.png", None),
+        ("cell.txt", None),
+    ],
+)
+def test_a_deck_takes_the_pictures_a_script_does(file: str, found: str | None) -> None:
+    assert picture_file(file, "bio") == found
+    text = f"---\nid: d\n---\nslide: One\nimage: {file}\n"
+    if found is None:
+        with pytest.raises(DeckError):
+            parse_deck(text, "bio")
+    else:
+        assert parse_deck(text, "bio")["slides"][0]["items"][0]["content"] == found
+
+
+def test_files_saved_with_a_mark_first_are_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Notepad can save a file with a byte order mark before its text."""
+    monkeypatch.setenv("CH_LESSONS_DIR", str(tmp_path))
+    (tmp_path / "bom").mkdir()
+    for name, text in {
+        "a.seg": "---\nid: a\ncourse: bom\ntitle: T\n---\nslides: bom/marked\nsay: Hello.\n",
+        "a.notes.md": "# Notes\n",
+        "marked.deck": "---\nid: marked\n---\nslide: One\n> Text\n",
+    }.items():
+        (tmp_path / "bom" / name).write_text(text, encoding="utf-8-sig")
+    assert load_segment("bom/a").title == "T"
+    assert load_deck("bom/marked")["id"] == "marked"
+    # And the live teacher is not shown the mark.
+    prep = load_prep("bom/a")
+    assert prep.script.startswith("---") and prep.deck.startswith("---")
+    assert prep.notes.startswith("# Notes")
+    assert not [text for kind, text in check("bom/a") if kind == "problem"]
+
+
+BROKEN = ["http://[::1", f"http://{'a' * 64}.example/", "http://a..example/"]
+
+
+@pytest.mark.parametrize("url", BROKEN)
+async def test_a_broken_address_is_refused_by_the_shared_screen(url: str) -> None:
+    assert not await is_public_address(url)
+    screen = ScreenShare(PretendRoom())  # type: ignore[arg-type]
+    told: list[str] = []
+
+    async def call(method: str, *_: Any, **__: Any) -> dict[str, Any]:
+        told.append(method)
+        return {}
+
+    screen._call = call  # type: ignore[method-assign, assignment]
+    await screen._check_request("s", {"requestId": "1", "request": {"url": url}})
+    # Chrome is told, and not left waiting.
+    assert told == ["Fetch.failRequest"]
 
 
 def test_a_deck_can_hold_a_video() -> None:

@@ -27,7 +27,8 @@ A table:
 
 Rows have ` / ` between them (with the spaces, so that 1/2 can be a cell) and cells
 `|`. The first row is the heading. A cell written between dollar signs ($x^2$) is
-drawn as maths.
+drawn as maths, and a | or a / inside maths does not end the cell. A price ($2) is
+only text. Where a dollar sign could be taken for maths, it can be written as \\$.
 """
 
 from __future__ import annotations
@@ -38,6 +39,10 @@ from collections.abc import Callable
 from typing import Any
 
 SAMPLES = 160  # steps along each curve
+LOOKS = 8  # how many pieces the gap between two samples is first looked at in
+HALVINGS = 48  # how closely a jump in one of them is then looked into
+EXTRA_POINTS = 5  # how many of the points found on the way to a break are drawn
+DETAILED_BREAKS = 20  # breaks in a curve drawn close up to; any more are only breaks
 MAX_CURVES, MAX_POINTS = 6, 12
 MAX_ROWS, MAX_COLUMNS, MAX_CELL = 12, 8, 80
 FUNCTIONS: dict[str, Callable[[float], float]] = {
@@ -258,7 +263,94 @@ def _round(value: float) -> float:
     return float(f"{value:.9g}")
 
 
-_POINT = re.compile(r"\(\s*([^,()]+?)\s*,\s*([^,()]+?)\s*\)\s*([^,()]*)")
+def _up_to(
+    f: Callable[[float], float | None],
+    point: tuple[float, float],
+    off: float,
+    on_graph: Callable[[float], bool],
+) -> list[tuple[float, float]]:
+    """Points from one on the graph towards an x where the curve is off it, as far as
+    the curve stays on the graph."""
+    out = []
+    for _ in range(EXTRA_POINTS):
+        x = (point[0] + off) / 2
+        y = f(x)
+        if y is not None and on_graph(y):
+            point = (x, y)
+            out.append(point)
+        else:
+            off = x
+    return out
+
+
+def _look_between(
+    f: Callable[[float], float | None],
+    a: tuple[float, float],
+    b: tuple[float, float],
+    visible: float,
+    on_graph: Callable[[float], bool],
+) -> list[tuple[float, float] | None]:
+    """What to draw between two samples next to each other: nothing (a plain line), or,
+    if the curve breaks between them, points on each side with a None where it breaks.
+
+    Two samples cannot tell a steep curve from an asymptote. So the gap is looked at
+    in a few pieces, and the one with the largest jump is divided again and again,
+    keeping the side with the larger jump. On a curve that is joined up, the jump
+    shrinks to nothing. At a break, it does not.
+    """
+    # All the pieces first: where a curve goes up on both sides of an asymptote, the
+    # larger jump of only two can be on the side away from it.
+    inside = [a[0] + (b[0] - a[0]) * n / LOOKS for n in range(1, LOOKS)]
+    seen = [a, *((x, y) for x in inside if (y := f(x)) is not None), b]
+    off = [n for n, (_, y) in enumerate(seen) if not on_graph(y)]
+    if off:
+        # It leaves the graph between them: draw each side as far as it goes.
+        before, after = seen[1 : off[0]], seen[off[-1] + 1 : -1]
+        left_side = _up_to(f, seen[off[0] - 1], seen[off[0]][0], on_graph)
+        right_side = _up_to(f, seen[off[-1] + 1], seen[off[-1]][0], on_graph)
+        return [*before, *left_side, None, *right_side[::-1], *after]
+    at = max(range(len(seen) - 1), key=lambda n: abs(seen[n + 1][1] - seen[n][1]))
+    before, after = seen[1 : at + 1], seen[at + 1 : -1]
+    a, b = seen[at], seen[at + 1]
+    if abs(b[1] - a[1]) <= visible:
+        return []
+    for n in range(HALVINGS):
+        # Not quite half way, where a curve is likeliest to have no value at one point.
+        # If it has none here either, look a little further along.
+        for part in (0.4871, 0.5239):
+            x = a[0] + (b[0] - a[0]) * part
+            y = f(x)
+            if y is not None:
+                break
+        if y is None:
+            break  # it has no value between them
+        if not a[0] < x < b[0]:
+            break  # as close as numbers go
+        if not on_graph(y):
+            # It leaves the graph between them: draw each side as far as it goes.
+            before += _up_to(f, a, x, on_graph)
+            after = _up_to(f, b, x, on_graph)[::-1] + after
+            break
+        left, right = abs(y - a[1]), abs(b[1] - y)
+        if max(left, right) <= visible:
+            return []
+        if left > right:
+            b = (x, y)
+            if n < EXTRA_POINTS:
+                after.insert(0, b)
+        else:
+            a = (x, y)
+            if n < EXTRA_POINTS:
+                before.append(a)
+    return [*before, None, *after]
+
+
+# A point's two numbers may have brackets of their own, as in (sqrt(2), 1).
+_NUMBER = r"((?:[^,()]|\([^()]*\))+)"
+_POINT = re.compile(rf"\({_NUMBER},{_NUMBER}\)([^,()]*)")
+# What is left where a point should be, at the start or after a comma, once the points
+# that could be read are taken out. (A bracket elsewhere is in a label: `A (the top)`.)
+_NOT_A_POINT = re.compile(r"(?:^|[,;])\s*\(")
 
 
 def _split_curves(text: str) -> list[str]:
@@ -304,21 +396,25 @@ def parse_plot(text: str) -> dict[str, Any]:
             y_range = _range(rest, "y")
         elif word in ("point", "points"):
             found = _POINT.findall(rest)
-            if not found or len(found) > MAX_POINTS:
-                raise FigureError("points are written as `points (1, 2) A, (3, 4) B`")
+            unread = _NOT_A_POINT.search(_POINT.sub(".", rest))
+            if not found or unread or len(found) > MAX_POINTS:
+                raise FigureError(
+                    "points are written as `points (1, 2) A, (3, 4) B`, "
+                    f"and there can be {MAX_POINTS} at most"
+                )
             for x_text, y_text, label in found:
                 marked.append(
                     {
                         "x": _round(read_number(x_text)),
                         "y": _round(read_number(y_text)),
-                        "label": label.strip()[:24],
+                        "label": label.strip(" ;")[:24],
                     }
                 )
         else:
             raise FigureError("after `|` a graph takes `x a to b`, `y a to b` or `points ...`")
 
     low, high = x_range
-    curves: list[tuple[str, list[float | None]]] = []
+    curves: list[tuple[str, Callable[[float], float | None], list[float | None]]] = []
     for expression in written:
         if len(expression) > 120:
             raise FigureError("an expression is too long")
@@ -331,24 +427,46 @@ def parse_plot(text: str) -> dict[str, Any]:
         ys = [f(low + (high - low) * i / SAMPLES) for i in range(SAMPLES + 1)]
         if all(y is None for y in ys):
             raise FigureError(f"{expression!r} has no value anywhere in that range of x")
-        curves.append((expression, ys))
+        curves.append((expression, f, ys))
         del head
 
     if y_range is None:
-        y_range = _fit([y for _, ys in curves for y in ys if y is not None], marked)
+        y_range = _fit([y for _, _, ys in curves for y in ys if y is not None], marked)
     bottom, top = y_range
     reach = top - bottom
+    # As the browser will have them: rounding can leave a range with no size.
+    for start, end in ((_round(low), _round(high)), (_round(bottom), _round(top))):
+        if not (start < end and math.isfinite(end - start)):
+            raise FigureError("the graph's range is too large, or too narrow, to draw")
+
+    def on_graph(y: float) -> bool:
+        return bottom - 3 * reach <= y <= top + 3 * reach
+
     drawn = []
-    for label, ys in curves:
+    for label, f, ys in curves:
         points: list[list[float] | None] = []
-        for i, y in enumerate(ys):
+
+        def add(point: tuple[float, float] | None, points: Any = points) -> bool:
             # Far off the graph is a break, so that an asymptote is not drawn as a
             # line from the top of the graph to the bottom.
-            if y is None or not bottom - 3 * reach <= y <= top + 3 * reach:
+            if point is None or not on_graph(point[1]):
                 if points and points[-1] is not None:
                     points.append(None)
-                continue
-            points.append([_round(low + (high - low) * i / SAMPLES), _round(y)])
+                return False
+            points.append([_round(point[0]), _round(point[1])])
+            return True
+
+        breaks = 0
+        last: tuple[float, float] | None = None  # the sample before, if it was drawn
+        for i, y in enumerate(ys):
+            here = None if y is None else (low + (high - low) * i / SAMPLES, y)
+            # An asymptote can also fall between two samples that are both on the graph.
+            if last and here and on_graph(here[1]):
+                between = _look_between(f, last, here, reach / 100, on_graph)
+                breaks += bool(between)
+                for point in between if breaks <= DETAILED_BREAKS else between and [None]:
+                    add(point)
+            last = here if add(here) else None
         while points and points[-1] is None:
             points.pop()
         drawn.append({"label": label, "points": points})
@@ -377,14 +495,47 @@ def _fit(values: list[float], marked: list[dict[str, Any]]) -> tuple[float, floa
     return low - pad, high + pad
 
 
+# What matters in a table's text, the first that fits. Maths is taken whole, so that a
+# | or a / inside it does not end the cell. Telling maths from prices goes by what is
+# next to the dollar signs: in `$2 / book | $10` there is a space before the second and
+# a digit after it, so it does not close anything.
+_TABLE = re.compile(
+    r"""
+    \\\$                                              # \$ is a dollar sign
+    | \$(?=\S) (?:\\.|[^$\\])+ (?<=\S)\$ (?!\w)       # $|x|$
+    # $ |x| $, but not a $ on its own in a cell, which has a | or a / and a space by it
+    | \$[ ]+(?!\s|[|/]\s) (?:\\.|[^$\\])+ (?<!\s)(?<!\s[|/])[ ]+\$ (?=\s*(?:\||/\s|$))
+    | (?P<row>\s/\s)
+    | (?P<cell>\|)
+    """,
+    re.VERBOSE,
+)
+
+
+def _split_table(text: str) -> list[list[str]]:
+    rows, at = [[""]], 0
+    for found in _TABLE.finditer(text):
+        if found.lastgroup is None:
+            continue  # maths, or a \$: part of the cell
+        rows[-1][-1] += text[at : found.start()]
+        at = found.end()
+        if found.lastgroup == "row":
+            rows.append([""])
+        else:
+            rows[-1].append("")
+    rows[-1][-1] += text[at:]
+    return [[_plain_dollars(cell.strip()) for cell in row] for row in rows]
+
+
+def _plain_dollars(cell: str) -> str:
+    """A cell of text with each \\$ as a dollar sign. Maths has its own use for \\$."""
+    return cell if re.fullmatch(r"\$.+\$", cell) else cell.replace("\\$", "$")
+
+
 def parse_table(text: str) -> dict[str, Any]:
     """What a `table` line draws: {"rows": [[cell, ...], ...]}, the first row its
     heading. Every row is made as long as the longest."""
-    rows = [
-        [cell.strip() for cell in re.split(r"\|" + _OUTSIDE_MATHS, row)]
-        for row in re.split(r"\s/\s" + _OUTSIDE_MATHS, text)
-    ]
-    rows = [row for row in rows if any(row)]
+    rows = [row for row in _split_table(text) if any(row)]
     if len(rows) < 2:
         raise FigureError("a table needs a heading row and one more, with / between rows")
     width = max(len(row) for row in rows)
@@ -401,8 +552,6 @@ _DIRECTIONS = ("LR", "RL", "TD", "TB", "BT")
 _LINK = re.compile(r"<?(?:--+>|--+|==+>|-\.+->)")  # <--> is an arrow both ways
 # A label: in quotes, in a box's brackets, or between bars on an arrow.
 _LABEL = re.compile(r'"[^"]*"|\[[^\]]*\]|\([^)]*\)|\{[^}]*\}|\|[^|]*\|')
-# A | or a / that is not inside maths ($...$): one with a whole number of $ pairs after it.
-_OUTSIDE_MATHS = r"(?=(?:[^$]*\$[^$]*\$)*[^$]*$)"
 
 
 def parse_flowchart(text: str) -> str:

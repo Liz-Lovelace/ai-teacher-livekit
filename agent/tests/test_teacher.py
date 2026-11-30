@@ -5,6 +5,7 @@ import json
 from collections.abc import AsyncIterator
 from typing import Any
 
+import pytest
 from fakes import PretendRoom, PretendVoice, until
 
 from lecturer.models.writer_planner import ModelError, Use
@@ -24,6 +25,22 @@ say: This is the script's first part.
 part: 2 | End | must | 1
 say: This is the script's second part.
 """
+
+
+@pytest.mark.parametrize("bad", ["nan", "inf", "-inf", "-5", "1e400", "1e308", "601", "soon"])
+def test_minutes_that_are_not_a_length_of_time_are_refused(bad: str) -> None:
+    with pytest.raises(ValueError, match="minutes"):
+        parse_segment(SCRIPT.replace("minutes: 5", f"minutes: {bad}"))
+    with pytest.raises(ValueError, match=r"line 7: .*minutes"):
+        parse_segment(SCRIPT.replace("| must | 1\n", f"| must | {bad}\n", 1))
+
+
+def test_a_lesson_need_not_say_its_minutes_but_a_part_must() -> None:
+    for unset in ("minutes: 0\n", "minutes:\n", ""):
+        assert parse_segment(SCRIPT.replace("minutes: 5\n", unset)).minutes == 0
+    assert parse_segment(SCRIPT.replace("minutes: 5", "minutes: 7.5")).minutes == 7.5
+    with pytest.raises(ValueError, match="minutes"):
+        parse_segment(SCRIPT.replace("| must | 1\n", "| must | 0\n", 1))
 
 
 class _Writer:

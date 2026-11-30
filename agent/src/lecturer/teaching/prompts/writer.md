@@ -226,7 +226,8 @@ Then what the class hears and sees:
                                    x, the range of y, and points to mark
     table <id>: x | 1 | 2 | 3 / y | 1 | 4 | 9
                                    a table: ` / ` between rows, | between cells. The
-                                   first row is the heading. $...$ in a cell is maths
+                                   first row is the heading. $...$ in a cell is maths.
+                                   Write a price's dollar sign as \$, as in \$2
     flowchart <id>: Capacitor --> Switch --> Coil
     flowchart <id>: TD; A[Charge it] --> B{At the centre?}; B -->|yes| C[Switch off]
                                    boxes and arrows, laid out for you: ; between

@@ -64,10 +64,15 @@ def lesson_dirs() -> list[Path]:
     return [Path(d).resolve() for d in listed] or [DEFAULT_LESSONS_DIR]
 
 
+# Lesson files are read as utf-8-sig: utf-8, without the mark that some editors
+# (Notepad is one) put first in a file.
 def lesson_file(name: str) -> Path:
     """Where `<course>/<file>` is. If no folder has it, where it was looked for first."""
     dirs = lesson_dirs()
     return next((d / name for d in dirs if (d / name).is_file()), dirs[0] / name)
+
+
+MOST_MINUTES = 600  # as for a class in the schedule (web/lib/schedule.ts)
 
 
 @dataclass
@@ -101,6 +106,15 @@ class Prep:
     deck: str  # the slide deck as written, or ""
 
 
+def _minutes(text: str) -> float:
+    """A length of time in minutes. Raises ValueError for anything else, such as nan,
+    inf or a negative number, all of which Python reads as numbers."""
+    minutes = float(text)
+    if not 0 <= minutes <= MOST_MINUTES:  # nan is not between any two numbers
+        raise ValueError("not a length of time")
+    return minutes
+
+
 def _parse_part(rest: str, line_no: int) -> Part:
     fields = [f.strip() for f in rest.split("|")]
     if len(fields) != 4 or not all(fields):
@@ -109,9 +123,14 @@ def _parse_part(rest: str, line_no: int) -> Part:
     if cover not in ("must", "optional"):
         raise ValueError(f"line {line_no}: a part is must or optional")
     try:
-        return Part(part_id, title, cover, float(minutes))
+        length = _minutes(minutes)
+        if length == 0:
+            raise ValueError("a part takes some time")
     except ValueError:
-        raise ValueError(f"line {line_no}: a part's minutes must be a number") from None
+        raise ValueError(
+            f"line {line_no}: a part's minutes must be a number above 0, and {MOST_MINUTES} at most"
+        ) from None
+    return Part(part_id, title, cover, length)
 
 
 def parse_segment(text: str) -> Segment:
@@ -133,6 +152,12 @@ def parse_segment(text: str) -> Segment:
     cover = head.get("cover", "must")
     if cover not in ("must", "optional"):
         raise ValueError("cover is must or optional")
+    try:
+        minutes = _minutes(head.get("minutes") or "0")  # 0 or blank: it does not say
+    except ValueError:
+        raise ValueError(
+            f"the header's minutes must be a number from 0 to {MOST_MINUTES}"
+        ) from None
     # Fed a line at a time, with the header counted, so that error messages give the
     # file's own line numbers and one parser sees the whole script.
     parser = StepParser()
@@ -157,7 +182,7 @@ def parse_segment(text: str) -> Segment:
         course=head["course"],
         title=head["title"],
         cover=cover,
-        minutes=float(head.get("minutes", 0) or 0),
+        minutes=minutes,
         source=head.get("source", ""),
         steps=steps,
         parts=parts,
@@ -199,7 +224,7 @@ def is_lesson(name: str) -> bool:
     if not notes.is_file():
         return False
     # A header that is opened and closed, as the web app looks for (web/lib/lessons.ts).
-    return bool(split_notes(notes.read_text(encoding="utf-8"))[0])
+    return bool(split_notes(notes.read_text(encoding="utf-8-sig"))[0])
 
 
 def load_segment(name: str) -> Segment:
@@ -208,8 +233,8 @@ def load_segment(name: str) -> Segment:
     script = lesson_file(f"{name}.seg")
     notes = lesson_file(f"{name}.notes.md")
     if not script.is_file() and notes.is_file():
-        return segment_from_notes(notes.read_text(encoding="utf-8"))
-    return parse_segment(script.read_text(encoding="utf-8"))
+        return segment_from_notes(notes.read_text(encoding="utf-8-sig"))
+    return parse_segment(script.read_text(encoding="utf-8-sig"))
 
 
 def _notes_shown(notes: Path, scripted: bool) -> str:
@@ -217,14 +242,14 @@ def _notes_shown(notes: Path, scripted: bool) -> str:
     a script is not shown twice. Notes beside a script are shown whole."""
     if not notes.exists():
         return ""
-    text = notes.read_text(encoding="utf-8")
+    text = notes.read_text(encoding="utf-8-sig")
     return text if scripted else split_notes(text)[1]
 
 
 def load_prep(name: str) -> Prep:
     """Load a lesson's script, its notes and its deck, for the live lecturer."""
     script_file = lesson_file(f"{name}.seg")
-    script = script_file.read_text(encoding="utf-8") if script_file.is_file() else ""
+    script = script_file.read_text(encoding="utf-8-sig") if script_file.is_file() else ""
     segment = load_segment(name)
     notes = lesson_file(f"{name}.notes.md")
     # The deck is whichever one the script loads first.
@@ -234,5 +259,5 @@ def load_prep(name: str) -> Prep:
         segment=segment,
         script=script,
         notes=_notes_shown(notes, script_file.is_file()),
-        deck=deck_file.read_text(encoding="utf-8") if deck_file and deck_file.exists() else "",
+        deck=deck_file.read_text(encoding="utf-8-sig") if deck_file and deck_file.exists() else "",
     )

@@ -19,7 +19,8 @@ Lines in a slide:
     > text            a paragraph
     - text            a bullet
     $ LaTeX           an equation
-    image: <file>     a picture, from the same folder as the deck
+    image: <file>     a picture, from the same folder as the deck, or, as
+                      <folder>/<file>, from another course's
     video: <file | address>    a video: a file from that folder, or a YouTube or Twitch
                                address. The lecturer plays it with `play:`
     area <name>: x y w h    an empty area the lecturer can write in, as fractions
@@ -36,11 +37,10 @@ from functools import lru_cache
 from typing import Any
 
 from .lesson import lesson_file
-from .media import video_ref
+from .media import picture_file, video_ref
 
 _NAME = re.compile(r"^\((?P<name>[A-Za-z][\w-]*)\)\s*(?P<rest>.*)$")
 _AREA = re.compile(r"^area\s+(?P<name>[A-Za-z][\w-]*)\s*:\s*(?P<box>.+)$")
-_IMAGE = re.compile(r"^[\w][\w.-]*\.(svg|png|jpg|jpeg|webp)$", re.IGNORECASE)
 KINDS = {">": "text", "-": "bullet", "$": "math"}
 
 
@@ -91,10 +91,10 @@ def parse_deck(text: str, folder: str) -> dict[str, Any]:
                 raise fail("the area goes off the slide")
             slide["areas"][m["name"]] = box
         elif line.startswith("image:"):
-            file = line[6:].strip()
-            if not _IMAGE.match(file):
-                raise fail("image takes a picture file name from the deck's folder")
-            slide["items"].append({"kind": "image", "name": "", "content": f"{folder}/{file}"})
+            picture = picture_file(line[6:], folder)
+            if picture is None:
+                raise fail("image takes a picture file, such as cell.jpg, in plain letters")
+            slide["items"].append({"kind": "image", "name": "", "content": picture})
         elif line.startswith("video:"):
             ref = video_ref(line[6:].strip(), folder)
             if ref is None:
@@ -120,7 +120,9 @@ def parse_deck(text: str, folder: str) -> dict[str, Any]:
 @lru_cache(maxsize=32)
 def load_deck(name: str) -> dict[str, Any]:
     """Load the deck `<name>.deck`, where the name is `<course>/<deck>`."""
-    return parse_deck(lesson_file(f"{name}.deck").read_text(encoding="utf-8"), name.split("/")[0])
+    # utf-8-sig: without the mark some editors put first in a file.
+    text = lesson_file(f"{name}.deck").read_text(encoding="utf-8-sig")
+    return parse_deck(text, name.split("/")[0])
 
 
 if __name__ == "__main__":

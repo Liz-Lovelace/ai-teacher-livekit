@@ -249,16 +249,23 @@ class ClassEvents:
 
         Events given together are sent as one message, so a sentence and its board
         changes arrive at the same moment.
+
+        An event with infinity or NaN in it is left out, before it is numbered or
+        applied. Browsers cannot read those, and once in live state they would be in
+        every snapshot too, so nobody could catch up.
         """
+        good = [ev for ev in events if self._can_be_read(ev)]
+        if not good:
+            return
         async with self._send_lock:
             now = round(time.time(), 3)
-            for ev in events:
+            for ev in good:
                 self._seq += 1
                 ev["seq"] = self._seq
                 ev["t"] = now
                 self._reduce(ev)
                 self._write_log(ev)
-            for payload, to in self._payloads(list(events)):
+            for payload, to in self._payloads(good):
                 try:
                     await self._room.local_participant.send_text(
                         payload, topic=CLASS_TOPIC, destination_identities=to
@@ -266,6 +273,15 @@ class ClassEvents:
                 except Exception as e:
                     # Students who missed this will see a gap and ask for a snapshot.
                     logger.warning("could not send events up to seq %d: %s", self._seq, e)
+
+    def _can_be_read(self, ev: dict[str, Any]) -> bool:
+        try:
+            json.dumps(ev, allow_nan=False)
+        except ValueError as e:
+            logger.error("left out a %s event: %s", ev.get("type"), e)
+            self.note("event_left_out", event=ev.get("type"), error=str(e))
+            return False
+        return True
 
     def _payloads(self, events: list[dict[str, Any]]) -> list[tuple[str, list[str] | None]]:
         """What to send, and to whom (None: everyone). Mostly one message for everyone.

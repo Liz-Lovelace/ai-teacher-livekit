@@ -97,13 +97,13 @@ async def is_public_address(url: str) -> bool:
         # Browsers read a backslash as a slash, and this parser does not: they could
         # disagree about which host is meant.
         return False
-    parts = urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        return False
     try:
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            return False
         loop = asyncio.get_running_loop()
         found = await loop.getaddrinfo(parts.hostname, None, type=socket.SOCK_STREAM)
-    except OSError:
+    except (OSError, ValueError):  # ValueError: the address, or its host, is malformed
         return False
     if not found:
         return False
@@ -585,7 +585,10 @@ class ScreenShare:
     async def _allowed(self, url: str) -> bool:
         if url.startswith(("about:", "data:", "blob:")):
             return True
-        host = urlsplit(url).hostname or ""
+        try:
+            host = urlsplit(url).hostname or ""
+        except ValueError:
+            return False  # malformed
         known = self._hosts.get(host)
         if known and time.monotonic() - known[1] < 60:
             return known[0]

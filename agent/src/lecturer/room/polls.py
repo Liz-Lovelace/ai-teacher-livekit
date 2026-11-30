@@ -109,7 +109,9 @@ class Polls:
         self._recent[who] = [*recent, now]
         try:
             ask = json.loads(data.payload)
-            poll, option = ask["poll"], int(ask["option"])
+            poll, option = ask["poll"], ask["option"]
+            if type(option) is not int:  # nor a bool, which Python counts as an int
+                raise TypeError
         except (ValueError, KeyError, TypeError):
             raise rtc.RpcError(400, "bad request") from None
         if poll != self._id or not self._id:
