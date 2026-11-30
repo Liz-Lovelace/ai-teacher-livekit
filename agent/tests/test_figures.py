@@ -184,7 +184,7 @@ def test_figures_are_steps_like_any_other() -> None:
     ]  # fmt: skip
     assert steps[1].figure and steps[1].figure["curves"]
     assert steps[3].figure == {"chart": "graph LR\nA --> B"}
-    for bad in ("plot: sin x", "table: one row", "point: nothing", "plot p @area: x", "point g: g"):
+    for bad in ("plot: sin x", "table: one row", "point: nothing", "point g: g"):
         with pytest.raises(StepError):
             parse_steps(f"title: T\nnote g: a line\n{bad}\n")
     # The live writer's bad line is skipped, not fatal.
@@ -451,3 +451,82 @@ def test_an_id_in_square_brackets_is_read() -> None:
         ("plot", "g"),
     ]
     assert steps[7].area == "work" and steps[8].id.startswith("_")
+
+
+# -- slides the lecturer adds to ------------------------------------------------------------
+
+
+def test_a_slide_can_be_made_and_added_to() -> None:
+    from lecturer.room.stage import Stage, stage_events
+
+    script = (
+        "slide: new What a coilgun is\n"
+        "note p1 @slide: - a coil of wire\n"
+        "note p2 @slide: - a short, large current\n"
+        "write e @slide: E = \\tfrac{1}{2} C V^2\n"
+        "plot g @slide: x^2 | x 0 to 3\n"
+        "mark: box p1\n"
+        "erase: p2\n"
+        "slide: new A second one\n"
+        "slide: back\n"
+    )
+    steps = parse_steps(script)
+    assert [s.verb for s in steps] == [
+        "newslide", "note", "note", "write", "plot", "mark", "erase", "newslide", "slide",
+    ]  # fmt: skip
+    assert all(s.on == "slide" for s in steps[1:7])
+    stage = Stage()
+    for step in steps:
+        for ev in stage_events(step, stage, None, "test"):
+            stage.apply(ev)
+    assert stage.deck is not None and stage.deck["id"] == "live"
+    assert [s["title"] for s in stage.deck["slides"]] == ["What a coilgun is", "A second one"]
+    assert stage.slide == 1
+    assert [(ln["id"], ln["area"], ln["kind"]) for ln in stage.ink[1]] == [
+        ("p1", "slide", "text"),
+        ("e", "slide", "math"),
+        ("g", "slide", "plot"),
+    ]
+    assert stage.ink[1][0]["marks"] == {"": "box"} and stage.ink[1][2]["figure"]["curves"]
+    # Someone who joins late is sent the same slides.
+    assert Stage.from_snapshot(stage.snapshot()).snapshot() == stage.snapshot()
+    # An id that was erased can no longer be marked, and a slide needs a title.
+    for bad in ("erase: p2", "slide: new", "slide: new " + "x" * 200):
+        with pytest.raises(StepError):
+            parse_steps(script + bad + "\n")
+
+
+def test_adding_a_slide_does_not_change_the_deck_other_classes_load() -> None:
+    from lecturer.room.stage import Stage
+
+    prepared = {"id": "d", "title": "", "slides": [{"title": "One", "items": [], "areas": {}}]}
+    first, second = Stage(), Stage()
+    for stage in (first, second):
+        stage.apply({"type": "slides.load", "deck": prepared})
+    first.apply({"type": "slides.add", "slide": {"title": "Made in the first class"}})
+    assert len(prepared["slides"]) == 1 and second.slide_count() == 1
+    assert first.slide_count() == 2 and first.slide == 2
+
+
+def test_a_copy_of_the_stage_does_not_write_on_the_stage() -> None:
+    """The steps of the next sentence are worked out on a copy of the stage, before the
+    sentence is said. The copy shared its lists with the stage, so what was written on
+    a slide was on the real one early: someone who joined in that moment was sent it
+    before the class had seen it, and then saw it twice."""
+    from lecturer.room.stage import Stage
+
+    stage = Stage()
+    stage.apply({"type": "slides.add", "slide": {"title": "T"}})
+    stage.apply(
+        {"type": "slides.write", "id": "a", "kind": "text", "content": "x", "area": "slide"}
+    )
+    before = stage.snapshot()
+    ahead = Stage.from_snapshot(stage.snapshot())
+    ahead.apply(
+        {"type": "slides.write", "id": "b", "kind": "text", "content": "y", "area": "slide"}
+    )
+    ahead.apply({"type": "slides.mark", "style": "box", "id": "a"})
+    ahead.apply({"type": "slides.mark", "style": "box", "name": "work"})
+    ahead.apply({"type": "slides.erase", "id": "a"})
+    assert stage.snapshot() == before
+    assert [ln["id"] for ln in stage.ink[1]] == ["a"] and stage.ink[1][0]["marks"] == {}

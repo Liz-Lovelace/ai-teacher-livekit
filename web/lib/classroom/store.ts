@@ -261,6 +261,19 @@ export function reduceStage(
       return ev.n >= 1 && ev.n <= (stage.deck?.slides.length ?? 0)
         ? { ...stage, slide: ev.n }
         : stage;
+    case 'slides.add': {
+      // A slide made during the class goes at the end, and is shown.
+      const deck = stage.deck ?? { id: 'live', title: '', slides: [] };
+      const slides = [...deck.slides, { title: ev.slide.title, items: [], areas: {} }];
+      return { ...stage, deck: { ...deck, slides }, slide: slides.length };
+    }
+    case 'slides.erase': {
+      const ink: StageState['ink'] = {};
+      for (const [n, lines] of Object.entries(stage.ink)) {
+        ink[n] = lines.filter((ln) => ln.id !== ev.id);
+      }
+      return { ...stage, ink };
+    }
     case 'slides.write': {
       const line = {
         id: ev.id,
@@ -270,6 +283,7 @@ export function reduceStage(
         marks: {},
         revealMs: ev.reveal_ms,
         ...(ev.kind === 'image' ? { alt: ev.alt ?? '', pending: ev.pending ?? false } : {}),
+        ...(ev.figure ? { figure: ev.figure } : {}),
       };
       return {
         ...stage,
@@ -389,6 +403,8 @@ function reduce(state: ClassState, ev: ClassEvent, now: number): ClassState {
     case 'stage.show':
     case 'slides.load':
     case 'slides.go':
+    case 'slides.add':
+    case 'slides.erase':
     case 'slides.write':
     case 'slides.mark':
     case 'slides.fill':

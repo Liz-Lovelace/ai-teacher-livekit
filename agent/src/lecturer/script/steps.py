@@ -33,6 +33,12 @@ The stage (what students look at) has more than the board:
     show: board Rates multiply | board   or to one board page, by its title
     slides: <deck>                 loads a deck from lesson prep, as <course>/<deck>
     slide: <number | next | back>
+    slide: new <title>             makes a new, empty slide at the end of the deck and
+                                   shows it (with no deck loaded, it is the first slide
+                                   of a new one). For a question that deserves a slide
+    write [id] @slide: <LaTeX>     adds to the slide's own body, under what is there.
+    note [id] @slide: <text>       A note that begins with `- ` is a bullet. Pictures,
+                                   graphs, tables and flowcharts can be added so too
     write [id] @<area>: <LaTeX>    writes in a named area of the slide showing
     note [id] @<area>: <text>
     mark: <style> slide.<name>     marks a named item or area of the slide
@@ -106,7 +112,8 @@ from .media import is_picture_file, is_video
 from .media import seconds as read_time
 
 MARK_STYLES = ("highlight", "underline", "box", "dim", "clear")
-STAGE_VERBS = ("show", "slides", "slide", "video", "play", "stop")
+STAGE_VERBS = ("show", "slides", "slide", "newslide", "video", "play", "stop")
+MOST_NEW_SLIDES = 40  # slides one class may make
 PICTURE_VERBS = ("image", "generate", "draw")
 MADE_VERBS = ("generate", "draw")  # pictures made during the class, by a model
 FIGURE_VERBS = ("plot", "table", "flowchart")
@@ -171,6 +178,7 @@ class StepParser:
     _col: int = 0  # the column being written in
     _beside: str = ""  # the line the next right-column line starts level with
     _space: bool = False  # a gap is owed before the next line
+    _made: int = 0  # slides made during the class
 
     def _new_page(self, title: str = "") -> None:
         self._top += 1
@@ -235,8 +243,8 @@ class StepParser:
         verb, ident, rest = m["verb"], m["id"] or "", m["rest"].strip()
         area = m["at"] or ""
         n = self._line_no
-        if area and verb not in ("write", "note", *PICTURE_VERBS):
-            raise self._fail("only write, note, image, generate and draw take an @area")
+        if area and verb not in ("write", "note", *PICTURE_VERBS, *FIGURE_VERBS):
+            raise self._fail("only lines that write or draw something take an @area")
 
         if verb == "say":
             if ident or not rest:
@@ -271,7 +279,9 @@ class StepParser:
                 raise self._fail(f"id {ident!r} is already in use")
             seen.add(ident)
             if area:
-                return Step(verb, text=rest, id=ident, on="slide", area=area, line_no=n)
+                return Step(
+                    verb, text=rest, id=ident, on="slide", area=area, figure=figure, line_no=n
+                )
             step = Step(verb, text=rest, id=ident, figure=figure, line_no=n)
             step.col, step.beside, step.space = self._col, self._beside, self._space
             self._beside, self._space = "", False
@@ -320,6 +330,10 @@ class StepParser:
 
         if verb == "erase":
             target = ident or rest
+            if target in self._inked:
+                # A line the lecturer wrote on a slide.
+                self._inked.discard(target)
+                return Step("erase", id=target, on="slide", line_no=n)
             if target not in self._seen:
                 raise self._fail(f"erase: nothing called {target!r} on the board")
             self._seen.discard(target)
@@ -372,9 +386,18 @@ class StepParser:
             self._inked = set()
             return Step("slides", text=rest, line_no=n)
 
+        if verb == "slide" and not ident and rest.split(maxsplit=1)[:1] == ["new"]:
+            title = rest[3:].strip()
+            if not title or len(title) > 120:
+                raise self._fail("a new slide needs a title: `slide: new <title>`")
+            self._made += 1
+            if self._made > MOST_NEW_SLIDES:
+                raise self._fail(f"a class can make {MOST_NEW_SLIDES} slides at most")
+            return Step("newslide", text=title, line_no=n)
+
         if verb == "slide":
             if ident or not (rest in ("next", "back") or (_number(rest) and int(rest) >= 1)):
-                raise self._fail("slide takes a number, next or back")
+                raise self._fail("slide takes a number, next, back, or new <title>")
             return Step("slide", text=rest, line_no=n)
 
         if verb == "video":

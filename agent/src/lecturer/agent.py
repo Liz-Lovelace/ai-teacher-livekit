@@ -26,6 +26,7 @@ from livekit.agents import AgentServer, AutoSubscribe, JobContext, cli
 from .job import LecturerJob, is_on
 from .models.chat_answers import ChatAnswerer
 from .models.decisions import make_decisions
+from .models.search import search
 from .models.writer_planner import Planner, Writer
 from .room.chat import Chat, ChatMessage
 from .room.events import ClassEvents
@@ -300,6 +301,8 @@ async def lecture(ctx: JobContext) -> None:
             brief=group_brief(group) if group is not None else "",
             writer_calls=limit("writer"),
             planner_calls=limit("planner"),
+            search=search(),
+            searches=limit("search"),
             # Students by name as well as label (the default), or by label only.
             name_of=None if os.environ.get("CH_STUDENT_NAMES", "").strip() == "labels" else name_of,
             # Testing only, with the students' agreement: everything the teacher saw

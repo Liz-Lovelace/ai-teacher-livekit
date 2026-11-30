@@ -57,6 +57,7 @@ from typing import Any
 
 from ..models import decisions as ask
 from ..models.decisions import Decisions
+from ..models.search import Search, shown
 from ..models.writer_planner import ModelError, Plan, Planner, Writer
 from ..room.events import ClassEvents
 from ..room.floor import spoken_name
@@ -88,10 +89,11 @@ BURST_SECONDS = 0.8  # let messages that come together be answered together
 RESPOND_EVERY = 5.0  # at most one change of course in this many seconds
 OVERRUN_SECONDS = 90.0  # how far past the end the class may run before it is stopped
 ALL_IN_GRACE = 1.0  # after the last student responds, before a wait is ended early
+DEFAULT_SEARCHES = 10  # web searches one class may make, unless CH_SEARCH_LIMIT says
 CLOSING = "We are out of time, so I will stop there. Thank you all for coming."
 NO_WRITER = (
-    "I am sorry: I have lost the connection I need to teach this class, and I cannot go "
-    "on. Please try again in a little while."
+    "I am sorry: this class cannot be taught just now. The AI model that teaches it "
+    "could not be reached. Whoever runs this class can see why in the lecturer's log."
 )
 STARTERS = ("say", "pause", "title", "clear")  # steps that begin a new utterance
 MAX_SAYS = 8  # a turn is cut off after this many `say` lines, to stay quick to change
@@ -211,6 +213,8 @@ class Teacher:
         writer_calls: int | None = None,
         planner_calls: int | None = None,
         name_of: Callable[[str], str] | None = None,
+        search: Search | None = None,
+        searches: int | None = None,
     ) -> None:
         """`start_at` begins the class at that part, as if the parts before it had been
         taught (for trying one stretch of a lesson). `time_scale` runs the class clock
@@ -255,6 +259,9 @@ class Teacher:
         if brief:
             lesson += f"\n{brief}\n"
         self._told: list[str] = []  # things that went wrong, for the writer to be shown
+        self._search = search  # looks things up on the web, if a service is set
+        self._searches_left = DEFAULT_SEARCHES if searches is None else searches
+        self._looking: set[str] = set()  # questions being looked up now
         self._system = prompt("writer.md") + "\n\n" + naming(name_of is not None) + lesson
         self._plan_system = prompt("planner.md") + "\n\n" + lesson
 
@@ -832,6 +839,8 @@ class Teacher:
             self._expect, self._carry = rest, None
         elif word == "replan":
             self._ask_planner(rest or "the lecturer asked")
+        elif word == "look":
+            self._look(rest)
         elif word == "end":
             self._flush()
             self._ended = True
@@ -839,6 +848,53 @@ class Teacher:
         else:
             return self._read_step(word, line)
         return False
+
+    def _look(self, question: str) -> None:
+        """Look something up on the web, beside the class, which goes on. What is found
+        is shown to the writer when it comes, like anything else that comes in."""
+        question = " ".join(question.split())[:300]
+        if not question or question.casefold() in self._looking:
+            return
+        if self._search is None:
+            self._told.append(
+                f'Nothing can be looked up in this class (no search is set up), so "{question}" '
+                "was not. Say what you know and how sure you are, and do not guess."
+            )
+            return
+        if self._searches_left <= 0:
+            self._told.append(
+                f'This class has made all the searches it may, so "{question}" was not looked up.'
+            )
+            return
+        self._searches_left -= 1
+        self._looking.add(question.casefold())
+        self._spawn(self._looked(question))
+
+    async def _looked(self, question: str) -> None:
+        assert self._search is not None
+        began = self._now()
+        try:
+            found = await self._search.find(question)
+        except ModelError as e:
+            logger.warning("a search failed: %s", e)
+            self._events.note("search", found=0, failed=True)
+            self._told.append(
+                f'Looking up "{question}" failed ({e}). Say so if the class is waiting on '
+                "it, and do not guess."
+            )
+        else:
+            # Only that a search was made, and how it went: not what was asked, which
+            # may have a student's words in it.
+            self._events.note("search", found=len(found), seconds=round(self._now() - began, 1))
+            self._trace("looked", question=question, found=[f.url for f in found])
+            # A page that was found may be shown, as one from the prep or the chat may.
+            self._pages |= {page_key(f.url) for f in found}
+            self._told.append(shown(question, found))
+        finally:
+            self._looking.discard(question.casefold())
+        if not self._ended:
+            self._asked = self._asked or "respond"
+            self._wake.set()
 
     @staticmethod
     def _shared(line: ChatLine) -> str:
@@ -1075,6 +1131,13 @@ class Teacher:
             title = slides[stage.slide - 1]["title"] if 0 < stage.slide <= len(slides) else ""
             showing = "showing" if "slides" in rows else "loaded but not on the stage"
             out.append(f'Slides {showing}: slide {stage.slide} of {len(slides)}, "{title}".')
+            written = stage.ink.get(stage.slide, [])
+            if written:
+                listed = "; ".join(
+                    f"{ln['id']} @{ln['area']} ({ln['kind']}): {ln['content'] or ln.get('alt', '')}"
+                    for ln in written
+                )
+                out.append(f"You have written on this slide: {listed}.")
         elif self._deck_name:
             out.append(
                 f"No slides loaded yet: students see no slide until you write "

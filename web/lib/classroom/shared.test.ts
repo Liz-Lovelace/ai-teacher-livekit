@@ -35,9 +35,13 @@ function snapshot(seq: number, state: Partial<Snapshot>): Snapshot {
 function shared(store: ClassStore) {
   const { board, stage, floor, polls } = store.state;
   const lines = board.lines.map(({ revealMs: _drawing, ...line }) => line);
+  const ink: typeof stage.ink = {};
+  for (const [slide, written] of Object.entries(stage.ink)) {
+    ink[slide] = written.map(({ revealMs: _drawing, ...line }) => line);
+  }
   return {
     board: { ...board, lines },
-    stage: { ...stage, video: { ...stage.video, at: 0 } },
+    stage: { ...stage, ink, video: { ...stage.video, at: 0 } },
     floor,
     polls,
   };

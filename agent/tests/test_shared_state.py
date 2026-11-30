@@ -62,6 +62,18 @@ show: slides | board
 say: Now the slides beside it.
 slide: next
 say: The next slide.
+slide: new A slide made in class
+say: A slide can be made as the class goes.
+note p1 @slide: - a first point
+note p2 @slide: - a second point
+write w1 @slide: x^2 + 1
+plot g1 @slide: x^2 | x -2 to 2
+say: And added to.
+erase: p2
+mark: highlight p1
+say: A point can be taken away.
+slide: 1
+note p3 @slide: added to a prepared slide
 show: board
 say: And the board again.
 """

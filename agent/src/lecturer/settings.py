@@ -223,6 +223,10 @@ def main() -> None:
     from dotenv import load_dotenv
 
     load_dotenv(Path(__file__).resolve().parents[2] / ".env.local")
+    from .models import search
+
+    service, why = search.describe()
+    print(f"{'search':<10} {service or 'off'}" + (f"   (off: {why})" if why and service else ""))
     for job in (*JOBS, IMAGES):
         spec, off = describe(job)
         line = f"{job:<10} {spec or 'off'}"

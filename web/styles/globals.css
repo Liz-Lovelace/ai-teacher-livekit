@@ -1566,3 +1566,120 @@ a {
   font-size: 18px;
   white-space: pre-wrap;
 }
+
+/* Figures added to a slide are smaller than on the board, so that a slide with a few
+   points and a graph still fits. */
+.ch-slide .ch-line-figure {
+  width: 44cqw;
+  padding: 0;
+}
+
+.ch-slide .ch-table {
+  font-size: 2.2cqw;
+}
+
+/* The calculator: a student's own, over the corner of the class. */
+.ch-calc {
+  position: fixed;
+  right: 16px;
+  bottom: 96px;
+  z-index: 20;
+  width: 300px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 140px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+}
+
+.ch-calc-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ch-calc-top strong {
+  flex: 1;
+}
+
+.ch-calc-lines {
+  flex: 1;
+  min-height: 72px;
+  max-height: 180px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.ch-calc-lines li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.ch-calc-asked {
+  color: var(--muted);
+  font-size: 14px;
+  word-break: break-all;
+}
+
+.ch-calc-answer {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.ch-calc-wrong {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.ch-calc-entry {
+  display: flex;
+  gap: 6px;
+}
+
+.ch-calc-entry input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 18px;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.ch-calc-keys {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
+}
+
+.ch-calc-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.ch-calc-keys .ch-button,
+.ch-calc-more .ch-button {
+  padding: 7px 0;
+  min-width: 44px;
+  flex: 1;
+  font-size: 16px;
+}

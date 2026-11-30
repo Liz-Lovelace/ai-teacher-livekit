@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { MemoLine, renderMath } from './BoardView';
-import type { MarkStyle, SlideItem, StageState, VideoState } from './types';
+import type { InkLine, MarkStyle, SlideItem, StageState, VideoState } from './types';
 import { VideoView } from './VideoView';
 
 function Item({ item, mark, video }: { item: SlideItem; mark?: MarkStyle; video: VideoState }) {
@@ -35,6 +35,24 @@ function Item({ item, mark, video }: { item: SlideItem; mark?: MarkStyle; video:
   );
 }
 
+/** The name of the area that is the slide's own body: `note id @slide: ...`. */
+const BODY = 'slide';
+
+/** A line the lecturer added to a slide's body. A note that begins `- ` is a bullet. */
+function Added({ line }: { line: InkLine }) {
+  const bullet = line.kind === 'text' && /^-\s+/.test(line.content);
+  if (!bullet) return <MemoLine line={line} />;
+  return (
+    <div
+      className={`ch-slide-item ch-slide-bullet${line.revealMs ? ' ch-reveal' : ''}`}
+      style={line.revealMs ? { animationDuration: `${line.revealMs}ms` } : undefined}
+      data-mark={line.marks['']}
+    >
+      {line.content.replace(/^-\s+/, '')}
+    </div>
+  );
+}
+
 /** The slide showing now, with whatever the lecturer has marked and written on it. */
 export function SlidesView({ stage, slide: fixed }: { stage: StageState; slide?: number }) {
   // A pane may be fixed to one slide. Otherwise it shows the current one.
@@ -45,7 +63,10 @@ export function SlidesView({ stage, slide: fixed }: { stage: StageState; slide?:
   }
   const marks = stage.marks[number] ?? {};
   const ink = stage.ink[number] ?? [];
-  const loose = ink.filter((line) => !(line.area in slide.areas));
+  // What the lecturer added to the slide's own body sits under what it had. What was
+  // written for an area the slide does not have is shown at the bottom.
+  const added = ink.filter((line) => line.area === BODY);
+  const loose = ink.filter((line) => line.area !== BODY && !(line.area in slide.areas));
 
   return (
     <div className="ch-slides" aria-label="Slides">
@@ -60,6 +81,9 @@ export function SlidesView({ stage, slide: fixed }: { stage: StageState; slide?:
                 mark={item.name ? marks[item.name] : undefined}
                 video={stage.video}
               />
+            ))}
+            {added.map((line) => (
+              <Added key={line.id} line={line} />
             ))}
           </div>
           {Object.entries(slide.areas).map(([name, [x, y, w, h]]) => (

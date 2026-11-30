@@ -8,6 +8,11 @@ browser can rebuild it from a snapshot. The browser has the same rules in
 The shared screen's picture is a video track. Only whether it is on, and the
 address it shows, are kept here.
 
+A deck comes from lesson prep, and the lecturer can add to it as the class goes: a
+new slide (`slide: new`), and lines in a slide's own body (written `@slide`), which
+sit under what the slide had. Like everything else on the stage these are events, so
+someone who joins late sees the slides as they are now.
+
 A video (a file from lesson prep, or one on YouTube or Twitch) is not sent by the
 lecturer at all. Each browser plays it for itself, and the lecturer only says which
 video, whether it is playing, and from what moment. So it plays smoothly and with its
@@ -23,7 +28,7 @@ from typing import Any
 
 from ..script.deck import load_deck
 from ..script.media import video_ref
-from ..script.steps import PICTURE_VERBS, Step
+from ..script.steps import FIGURE_VERBS, PICTURE_VERBS, Step
 from .board import picture_event, reveal_ms
 
 
@@ -77,8 +82,15 @@ class Stage:
             "rows": [[dict(pane) for pane in row] for row in self.rows],
             "deck": self.deck,
             "slide": self.slide,
-            "ink": {str(n): lines for n, lines in self.ink.items() if lines},
-            "marks": {str(n): marks for n, marks in self.marks.items() if marks},
+            # Copies: a snapshot is a picture of the stage as it was, and what is made
+            # from one (a late joiner's stage, or the copy the next sentence's steps
+            # are worked out on) must not write on this one.
+            "ink": {
+                str(n): [{**line, "marks": dict(line["marks"])} for line in lines]
+                for n, lines in self.ink.items()
+                if lines
+            },
+            "marks": {str(n): dict(marks) for n, marks in self.marks.items() if marks},
             "screen": dict(self.screen),
         }
 
@@ -88,8 +100,11 @@ class Stage:
             rows=[[dict(pane) for pane in row] for row in snap["rows"]],
             deck=snap["deck"],
             slide=snap["slide"],
-            ink={int(n): lines for n, lines in snap["ink"].items()},
-            marks={int(n): marks for n, marks in snap["marks"].items()},
+            ink={
+                int(n): [{**line, "marks": dict(line["marks"])} for line in lines]
+                for n, lines in snap["ink"].items()
+            },
+            marks={int(n): dict(marks) for n, marks in snap["marks"].items()},
             screen=dict(snap["screen"]),
             video=dict(snap.get("video") or cls().video),
             _since=time.time(),
@@ -107,8 +122,21 @@ class Stage:
         elif t == "slides.go":
             if 1 <= ev["n"] <= self.slide_count():
                 self.slide = ev["n"]
+        elif t == "slides.add":
+            # A slide made during the class goes at the end, and is shown. The deck is
+            # made anew, not added to: a deck from lesson prep is shared by every
+            # class that loads it.
+            deck = self.deck or {"id": "live", "title": "", "slides": []}
+            slide = {"title": ev["slide"]["title"], "items": [], "areas": {}}
+            self.deck = {**deck, "slides": [*deck["slides"], slide]}
+            self.slide = len(self.deck["slides"])
+        elif t == "slides.erase":
+            for n, lines in self.ink.items():
+                self.ink[n] = [line for line in lines if line["id"] != ev["id"]]
         elif t == "slides.write":
             line = {k: ev[k] for k in ("id", "kind", "content", "area")}
+            if ev.get("figure") is not None:
+                line["figure"] = ev["figure"]
             if ev["kind"] == "image":
                 line.update(alt=ev.get("alt", ""), pending=ev.get("pending", False), failed=False)
             self.ink.setdefault(self.slide, []).append({**line, "marks": {}})
@@ -214,6 +242,22 @@ def stage_events(
                 "reveal_ms": 400,
             }
         ]
+    if step.verb in FIGURE_VERBS:
+        return [
+            {
+                "type": "slides.write",
+                "id": step.id,
+                "kind": step.verb,
+                "content": step.text,
+                "area": step.area,
+                "figure": step.figure,
+                "reveal_ms": 700,
+            }
+        ]
+    if step.verb == "erase":
+        return [{"type": "slides.erase", "id": step.id}]
+    if step.verb == "newslide":
+        return [{"type": "slides.add", "slide": {"title": step.text}}]
     if step.verb == "show":
         return [{"type": "stage.show", "rows": [[dict(pane) for pane in row] for row in step.rows]}]
     if step.verb == "slides":

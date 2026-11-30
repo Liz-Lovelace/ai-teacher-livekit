@@ -76,6 +76,13 @@ itself, and someone who joins late is caught up from a snapshot.
 - **Drawing:** graphs of functions, tables and flowcharts, sent as data and drawn
   exactly by each browser, with no model; and diagrams drawn during the class by a
   chat model that writes them as SVG, is shown how they look, and corrects them.
+- **Looking things up:** with a search service set (Brave, Exa, Kagi, or a SearXNG
+  of your own; none by default), the live teacher can check a fact on the web while
+  it goes on teaching, say where it is from, and open the page for the class.
+- **Slides that grow:** the lecturer can make a new slide in the middle of a class
+  and add points, equations and graphs to any slide as it speaks.
+- **A calculator** each student can open during the class. It is theirs alone:
+  nothing typed in it is sent anywhere.
 - **Looking back:** each student can read what was said since they joined and look at
   earlier pages of the board, without changing what the class sees.
 - **The stage:** the board, slides, a shared screen (a real browser, sent as video)

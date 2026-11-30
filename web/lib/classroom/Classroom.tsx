@@ -5,9 +5,11 @@ import {
   StartAudio,
   useConnectionState,
   useRoomContext,
+  useTracks,
 } from '@livekit/components-react';
-import { ConnectionState } from 'livekit-client';
+import { ConnectionState, Track } from 'livekit-client';
 import * as React from 'react';
+import { Calculator } from './Calculator';
 import { ChatPanel } from './ChatPanel';
 import { FloorBar } from './FloorBar';
 import { GroupsPanel } from './GroupsPanel';
@@ -115,6 +117,7 @@ export function Classroom({
   const connection = useConnectionState(room);
   const [chatOpen, setChatOpen] = React.useState(true);
   const [lookingBack, setLookingBack] = React.useState(false);
+  const [calculating, setCalculating] = React.useState(false);
   // A volume control of our own, for people whose computer's control is too coarse.
   const savedVolume = useSaved(VOLUME_KEY);
   const [chosenVolume, setChosenVolume] = React.useState<number | null>(null);
@@ -131,6 +134,23 @@ export function Classroom({
   // Chat is followed here, not in the panel, so closing the panel loses nothing.
   const chat = useChat(room);
   const reactions = useReactions(room);
+  // A browser plays no sound until the person has done something on the page. They
+  // have, to get here (the join button), and anything they do in the class counts
+  // too: so sound is asked for then, quietly, and the button below is only for the
+  // browser that still says no.
+  React.useEffect(() => {
+    const allow = () => void room.startAudio().catch(() => {});
+    allow();
+    window.addEventListener('pointerdown', allow);
+    window.addEventListener('keydown', allow);
+    return () => {
+      window.removeEventListener('pointerdown', allow);
+      window.removeEventListener('keydown', allow);
+    };
+  }, [room]);
+  // With nobody speaking (a class in captions only, and no helper), there is nothing
+  // to hear, and nothing to ask about.
+  const voices = useTracks([Track.Source.Microphone]).filter((t) => !t.participant.isLocal);
 
   // A room whose class is over, or whose lecturer never came, stays that way. Offer
   // a way to start again, since a class cannot be restarted in the same room.
@@ -174,6 +194,13 @@ export function Classroom({
             onClick={() => setLookingBack(!lookingBack)}
           >
             Look back
+          </button>
+          <button
+            className="ch-button"
+            aria-pressed={calculating}
+            onClick={() => setCalculating(!calculating)}
+          >
+            Calculator
           </button>
           <button
             className="ch-button"
@@ -240,13 +267,16 @@ export function Classroom({
         {chatOpen ? <ChatPanel room={room} chat={chat} polls={cls.polls} /> : null}
       </div>
 
+      {calculating ? <Calculator onClose={() => setCalculating(false)} /> : null}
       <RoomAudioRenderer volume={volume / 100} muted={!sound.here} />
       {sound.here ? null : (
         <button className="ch-button ch-start-audio" onClick={sound.take}>
           This class is open in another tab, and the sound is playing there. Play it here
         </button>
       )}
-      <StartAudio label="Click to hear the lecturer" className="ch-button ch-start-audio" />
+      {voices.length > 0 ? (
+        <StartAudio label="Click to hear the lecturer" className="ch-button ch-start-audio" />
+      ) : null}
     </div>
   );
 }

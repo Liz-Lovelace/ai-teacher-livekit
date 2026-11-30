@@ -324,7 +324,7 @@ def test_every_step_the_writer_is_told_of_is_one_the_parser_knows() -> None:
     prompt = Path(__file__).resolve().parents[1] / "src/lecturer/teaching/prompts/writer.md"
     told = prompt.read_text(encoding="utf-8").split("# What you write", 1)[1]
     verbs = set(re.findall(r"^    ([a-z]+)\b[^:\n]*:", told, re.MULTILINE))
-    teachers_own = {"at", "why", "work", "aside", "kept", "expect", "end", "replan", "part"}
+    teachers_own = {"at", "why", "work", "aside", "kept", "expect", "end", "replan", "part", "look"}
     assert {"say", "write", "pause", "split"} <= verbs  # the list was found
     for verb in sorted(verbs - teachers_own):
         try:

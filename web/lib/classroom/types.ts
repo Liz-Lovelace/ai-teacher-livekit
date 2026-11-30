@@ -228,6 +228,8 @@ export type ClassEvent = { seq: number; t: number } & (
   | { type: 'stage.show'; rows: Pane[][] }
   | { type: 'slides.load'; deck: Deck }
   | { type: 'slides.go'; n: number }
+  | { type: 'slides.add'; slide: { title: string } }
+  | { type: 'slides.erase'; id: string }
   | {
       type: 'slides.write';
       id: string;
@@ -237,6 +239,7 @@ export type ClassEvent = { seq: number; t: number } & (
       reveal_ms?: number;
       alt?: string;
       pending?: boolean;
+      figure?: PlotFigure | TableFigure | FlowFigure | null;
     }
   | { type: 'slides.fill'; id: string; content: string; failed?: boolean }
   | { type: 'video.load'; src: VideoSrc; position?: number }
