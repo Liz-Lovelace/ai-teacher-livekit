@@ -62,7 +62,7 @@ from ..room.events import ClassEvents
 from ..room.floor import spoken_name
 from ..script.lesson import Part, Prep
 from ..script.media import VideoRef, video_ref, videos_in
-from ..script.steps import Step, StepParser
+from ..script.steps import Step, StepError, StepParser
 from ..speech.decider import Utterance, VoiceDecider, utterances_from_steps
 from .links import describe_video
 from .overseer import reports_text
@@ -89,6 +89,10 @@ RESPOND_EVERY = 5.0  # at most one change of course in this many seconds
 OVERRUN_SECONDS = 90.0  # how far past the end the class may run before it is stopped
 ALL_IN_GRACE = 1.0  # after the last student responds, before a wait is ended early
 CLOSING = "We are out of time, so I will stop there. Thank you all for coming."
+NO_WRITER = (
+    "I am sorry: I have lost the connection I need to teach this class, and I cannot go "
+    "on. Please try again in a little while."
+)
 STARTERS = ("say", "pause", "title", "clear")  # steps that begin a new utterance
 MAX_SAYS = 8  # a turn is cut off after this many `say` lines, to stay quick to change
 
@@ -243,7 +247,7 @@ class Teacher:
             f"# The lesson prep\n\nLesson: {prep.segment.title}. "
             f"Time slot: {self._length / 60:g} minutes.\n\n"
             f"## Teaching notes\n\n{prep.notes or '(none)'}\n\n"
-            f"## The script\n\n{prep.script}\n\n"
+            f"## The script\n\n{self._script_shown(prep)}\n\n"
             f"## The slide deck\n\n{prep.deck or '(none)'}\n"
         )
         # A lecturer teaching a group that split from a class is told what it is for.
@@ -869,6 +873,19 @@ class Teacher:
                     "the chat can be shown."
                 )
                 return False
+        if word in ("draw", "generate"):
+            made = self._decider.drawings if word == "draw" else self._decider.pictures
+            if made is None:
+                # Said now, before the line is read: otherwise the teacher would go on
+                # to talk about, and point at, a picture that nobody can see.
+                self._trace("bad line", line=line, why="no model to make it")
+                kind = "diagram can be drawn" if word == "draw" else "picture can be made"
+                self._told.append(
+                    f"No {kind} in this class (there is no model for it), so "
+                    f"`{line.strip()}` was not done. Use a plot, a table, a flowchart, a "
+                    "picture from the prep, or words."
+                )
+                return False
         if word in STARTERS:
             self._flush()
             if self._full:
@@ -879,10 +896,19 @@ class Teacher:
             line = HANDLE.sub("one of you", line)
         if not self._buffer:
             self._buffer_snapshot = copy.deepcopy(self._parser)
+        before = copy.deepcopy(self._parser)
         step = self._parser.feed(line)
         if step is None:
             if word not in ("gap", "column"):
-                self._trace("bad line", line=line)
+                # The line could not be read, so nothing was done. The writer is told:
+                # otherwise it goes on to talk about a picture that never appeared.
+                why = self._why_not(before, line)
+                self._trace("bad line", line=line, why=why)
+                self._events.note("bad_line", verb=word, why=why)
+                self._told.append(
+                    f"Your line `{line.strip()[:200]}` could not be read, so it was not "
+                    f"done: {why}. If you have spoken as if it was done, put that right."
+                )
             return False
         if step.verb == "poll" and step.style != "close":
             self._carry = None  # a new question, not more time on the old one
@@ -909,6 +935,17 @@ class Teacher:
                 # next line that starts something new.
                 self._full = True
         return False
+
+    @staticmethod
+    def _why_not(parser: StepParser, line: str) -> str:
+        """Why a line could not be read, in the words a script's author would be given.
+        `parser` is the reader as it was before the line."""
+        parser.strict = True
+        try:
+            parser.feed(line)
+        except StepError as e:
+            return str(e).partition(": ")[2] or str(e)
+        return "it is not a step"
 
     def _flush(self) -> None:
         """Give the steps read so far to the voice."""
@@ -937,6 +974,20 @@ class Teacher:
             self._decider.end_pause()
         self._decider.enqueue(*utterances)
 
+    @staticmethod
+    def _script_shown(prep: Prep) -> str:
+        """The script as the writer is shown it. A lesson taught from its notes has
+        none: then its parts are given, so that the writer can say where it is."""
+        if prep.segment.steps:
+            return prep.script
+        parts = "\n".join(
+            f"part: {p.id} | {p.title} | {p.cover} | {p.minutes:g}" for p in prep.segment.parts
+        )
+        return (
+            "(There is no script for this lesson. It is taught from the teaching notes "
+            "above, in your own words. Its parts, for your `at:` lines:)\n\n" + parts
+        )
+
     def _set_at(self, part_id: str) -> None:
         known = {p.id for p in self._prep.segment.parts}
         if part_id in known and part_id != self._at:
@@ -957,6 +1008,14 @@ class Teacher:
             self._decider.enqueue(Utterance(text=CLOSING, source="writer"))
             return
         part = left[0]
+        if not part.lines:
+            # A lesson taught from its notes has no script to fall back on. Say so and
+            # stop: going through its parts in silence would be a class of nothing.
+            logger.error("the writer cannot be reached, and this lesson has no script")
+            self._events.note("script_fallback", part=part.id, nothing=True)
+            self._ended = True
+            self._decider.enqueue(Utterance(text=NO_WRITER, source="writer"))
+            return
         logger.warning("reading part %s from the script", part.id)
         self._events.note("script_fallback", part=part.id)
         self._trace("script", part=part.id)
@@ -1026,7 +1085,8 @@ class Teacher:
             marks = "".join(
                 f" [{style}{' ' + part if part else ''}]" for part, style in ln.marks.items()
             )
-            lines.append(f"  {ln.id} ({ln.kind}): {ln.describe()}{marks}")
+            here = "  <- the pointer is here" if board.pointer.split(".")[0] == ln.id else ""
+            lines.append(f"  {ln.id} ({ln.kind}): {ln.describe()}{marks}{here}")
         board_text = "\n".join(lines) if lines else "  (empty)"
         return " ".join(out) + "\nOn the board page showing:\n" + board_text
 

@@ -33,7 +33,7 @@ from lecturer.speech.decider import VoiceDecider
 ROOT = Path(__file__).resolve().parents[2]
 LESSONS = ROOT / "dev" / "checks" / "lessons" / "test"
 SHARED = Path(__file__).resolve().parent / "shared"
-RECORDED = ("pages", "layout", "floor")  # test lessons with no shared screen or video
+RECORDED = ("pages", "layout", "floor", "figures")  # test lessons with no shared screen or video
 PARTS = ("board", "stage", "floor", "polls")
 
 POLL = """---

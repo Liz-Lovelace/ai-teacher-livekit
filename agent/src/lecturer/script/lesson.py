@@ -25,6 +25,22 @@ minutes its script takes. The steps after it, up to the next part line, are that
 Beside the script there may be teaching notes (`<name>.notes.md`): what a teacher
 knows besides the script. `load_prep` gathers all of it for the live lecturer.
 
+A lesson can be its notes alone, with no script: it is then taught live or not at
+all. The notes begin with the same header, and the parts are lines of the header:
+
+    ---
+    id: coilgun
+    course: physics
+    title: How a coilgun works
+    minutes: 20
+    part: 1 | The pull | must | 4
+    part: 2 | The centre problem | must | 5
+    ---
+    # How a coilgun works: teaching notes
+    ...
+
+With no part lines, the whole lesson is one part.
+
 Nothing here names a lesson. A lesson is found by its name, `<course>/<lesson>`, in
 the lessons folders: `lessons/` at the top of the repo, or the folders listed in
 CH_LESSONS_DIR (several are separated by `:`, or `;` on Windows, and the first that
@@ -148,15 +164,68 @@ def parse_segment(text: str) -> Segment:
     )
 
 
+def split_notes(text: str) -> tuple[str, str]:
+    """Notes as (header, the notes themselves). The header is "" if they have none."""
+    text = text.removeprefix("\ufeff")  # a mark some editors put first in a file
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return "", text
+    end = next((i for i, ln in enumerate(lines[1:], 1) if ln.strip() == "---"), None)
+    if end is None:
+        return "", text
+    return "\n".join(lines[: end + 1]), "\n".join(lines[end + 1 :]).lstrip("\n")
+
+
+def segment_from_notes(text: str) -> Segment:
+    """The lesson that notes with a header describe: its parts, and no steps."""
+    header, _ = split_notes(text)
+    if not header:
+        raise ValueError("notes taught without a script start with a --- header")
+    lines = header.splitlines()[1:-1]
+    # The header is read as a script's is, with its part lines as the body.
+    plain = [ln for ln in lines if not ln.strip().startswith("part:")]
+    parts = [ln for ln in lines if ln.strip().startswith("part:")]
+    segment = parse_segment("\n".join(["---", *plain, "---", *parts]))
+    if not segment.parts:
+        segment.parts = [Part("all", segment.title, "must", segment.minutes or 20)]
+    return segment
+
+
+def is_lesson(name: str) -> bool:
+    """True if there is a lesson of this name: a script, or notes with a header."""
+    if lesson_file(f"{name}.seg").is_file():
+        return True
+    notes = lesson_file(f"{name}.notes.md")
+    if not notes.is_file():
+        return False
+    # A header that is opened and closed, as the web app looks for (web/lib/lessons.ts).
+    return bool(split_notes(notes.read_text(encoding="utf-8"))[0])
+
+
 def load_segment(name: str) -> Segment:
-    """Load the script `<name>.seg`, where the name is `<course>/<lesson>`."""
-    return parse_segment(lesson_file(f"{name}.seg").read_text(encoding="utf-8"))
+    """Load the lesson `<course>/<lesson>`: its script `<name>.seg`, or, if it has
+    none, what its notes' header says."""
+    script = lesson_file(f"{name}.seg")
+    notes = lesson_file(f"{name}.notes.md")
+    if not script.is_file() and notes.is_file():
+        return segment_from_notes(notes.read_text(encoding="utf-8"))
+    return parse_segment(script.read_text(encoding="utf-8"))
+
+
+def _notes_shown(notes: Path, scripted: bool) -> str:
+    """The notes as the live teacher is shown them. The header of notes taught without
+    a script is not shown twice. Notes beside a script are shown whole."""
+    if not notes.exists():
+        return ""
+    text = notes.read_text(encoding="utf-8")
+    return text if scripted else split_notes(text)[1]
 
 
 def load_prep(name: str) -> Prep:
     """Load a lesson's script, its notes and its deck, for the live lecturer."""
-    script = lesson_file(f"{name}.seg").read_text(encoding="utf-8")
-    segment = parse_segment(script)
+    script_file = lesson_file(f"{name}.seg")
+    script = script_file.read_text(encoding="utf-8") if script_file.is_file() else ""
+    segment = load_segment(name)
     notes = lesson_file(f"{name}.notes.md")
     # The deck is whichever one the script loads first.
     deck = next((s.text for s in segment.steps if s.verb == "slides"), "")
@@ -164,6 +233,6 @@ def load_prep(name: str) -> Prep:
     return Prep(
         segment=segment,
         script=script,
-        notes=notes.read_text(encoding="utf-8") if notes.exists() else "",
+        notes=_notes_shown(notes, script_file.is_file()),
         deck=deck_file.read_text(encoding="utf-8") if deck_file and deck_file.exists() else "",
     )

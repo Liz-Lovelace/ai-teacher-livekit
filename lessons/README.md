@@ -5,6 +5,8 @@ read from its script or taught live.
 
     lessons/<course>/<lesson>.seg        the script (format: agent/src/lecturer/script/steps.py and lesson.py)
     lessons/<course>/<lesson>.notes.md   teaching notes for the live teacher (optional)
+                                         or, with a header and no script beside them, the
+                                         whole lesson, taught live only (lesson.py)
     lessons/<course>/<deck>.deck         slides (format: agent/src/lecturer/script/deck.py)
     lessons/<course>/<file>              pictures and videos the script or slides use
     lessons/schedule.json                the classes this server runs (shape: `Session` in web/lib/schedule.ts)

@@ -11,6 +11,7 @@ import * as React from 'react';
 import { ChatPanel } from './ChatPanel';
 import { FloorBar } from './FloorBar';
 import { GroupsPanel } from './GroupsPanel';
+import { LookBack } from './LookBack';
 import { PeopleButton, Speakers } from './People';
 import { StageView } from './StageView';
 import type { Caption, Pause } from './types';
@@ -113,6 +114,7 @@ export function Classroom({
   const cls = useClass(room);
   const connection = useConnectionState(room);
   const [chatOpen, setChatOpen] = React.useState(true);
+  const [lookingBack, setLookingBack] = React.useState(false);
   // A volume control of our own, for people whose computer's control is too coarse.
   const savedVolume = useSaved(VOLUME_KEY);
   const [chosenVolume, setChosenVolume] = React.useState<number | null>(null);
@@ -166,6 +168,13 @@ export function Classroom({
             <span>{volume}%</span>
           </label>
           <PeopleButton floor={cls.floor} />
+          <button
+            className="ch-button"
+            aria-pressed={lookingBack}
+            onClick={() => setLookingBack(!lookingBack)}
+          >
+            Look back
+          </button>
           <button
             className="ch-button"
             aria-pressed={chatOpen}
@@ -224,6 +233,9 @@ export function Classroom({
             <FloorBar room={room} floor={cls.floor} react={reactions.send} />
           </footer>
         </div>
+        {lookingBack ? (
+          <LookBack board={cls.board} said={cls.said} onClose={() => setLookingBack(false)} />
+        ) : null}
         <Speakers floor={cls.floor} />
         {chatOpen ? <ChatPanel room={room} chat={chat} polls={cls.polls} /> : null}
       </div>

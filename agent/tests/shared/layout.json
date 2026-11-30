@@ -3,6 +3,7 @@
   "board": {
    "page": 0,
    "top": 0,
+   "pointer": "",
    "lines": [],
    "saved": {}
   },
@@ -68,7 +69,7 @@
     "layout",
     1
    ],
-   "dur_ms": 100,
+   "dur_ms": 50,
    "seq": 4
   },
   {
@@ -118,7 +119,7 @@
     "layout",
     5
    ],
-   "dur_ms": 100,
+   "dur_ms": 50,
    "seq": 9
   },
   {
@@ -157,7 +158,7 @@
     "layout",
     8
    ],
-   "dur_ms": 100,
+   "dur_ms": 50,
    "seq": 13
   },
   {
@@ -196,7 +197,7 @@
     "layout",
     11
    ],
-   "dur_ms": 100,
+   "dur_ms": 50,
    "seq": 17
   },
   {
@@ -224,7 +225,7 @@
     "layout",
     13
    ],
-   "dur_ms": 100,
+   "dur_ms": 50,
    "seq": 20
   },
   {
@@ -237,6 +238,7 @@
   "board": {
    "page": 1,
    "top": 1,
+   "pointer": "",
    "lines": [
     {
      "id": "_title",

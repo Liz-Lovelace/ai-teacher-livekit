@@ -38,7 +38,29 @@ export type LessonListing = {
   minutes: number;
   /** The script has `part:` lines, which the live teacher needs. */
   parts: boolean;
+  /** There is a script to read. Without one the lesson is its notes, taught live only. */
+  scripted: boolean;
 };
+
+/** The header of a script, or of notes taught without one: its `key: value` lines. */
+function headerOf(text: string): string {
+  // Without the mark some editors put first in a file, which is not part of the text.
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
+  if (lines[0]?.trim() !== '---') return '';
+  const end = lines.findIndex((line, i) => i > 0 && line.trim() === '---');
+  return end < 0 ? '' : lines.slice(1, end).join('\n');
+}
+
+/** True if there is a lesson of this name: a script, or notes that begin with a header.
+ *  The lecturer has the same rule (`is_lesson` in agent/src/lecturer/script/lesson.py). */
+export async function lessonExists(lesson: string): Promise<boolean> {
+  if ((await findLessonFile(`${lesson}.seg`)) !== null) return true;
+  const notes = await findLessonFile(`${lesson}.notes.md`);
+  if (notes === null) return false;
+  // A header that is opened and closed: with less, the lecturer could not read it,
+  // and the room would wait for a lecturer for ever.
+  return headerOf(await readFile(notes, 'utf8').catch(() => '')) !== '';
+}
 
 const PLAIN = /^[a-z0-9-]+$/;
 
@@ -49,18 +71,27 @@ export async function listLessons(): Promise<LessonListing[]> {
     for (const course of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
       if (!course.isDirectory() || !PLAIN.test(course.name)) continue;
       for (const file of await readdir(path.join(dir, course.name)).catch(() => [])) {
-        const lesson = file.endsWith('.seg') ? file.slice(0, -4) : '';
+        // A script, or notes with a header and no script beside them.
+        const scripted = file.endsWith('.seg');
+        const lesson = scripted
+          ? file.slice(0, -4)
+          : file.endsWith('.notes.md')
+            ? file.slice(0, -9)
+            : '';
         const name = `${course.name}/${lesson}`;
-        if (!PLAIN.test(lesson) || found.has(name)) continue;
+        if (!PLAIN.test(lesson)) continue;
+        if (found.has(name) && (!scripted || found.get(name)!.scripted)) continue;
         const text = await readFile(path.join(dir, course.name, file), 'utf8').catch(() => '');
-        const head = text.split(/^---\s*$/m)[1] ?? '';
+        const head = headerOf(text);
+        if (!scripted && !head) continue; // notes that go with a script, or with nothing
         const field = (key: string) =>
           new RegExp(`^${key}:\\s*(.+)$`, 'm').exec(head)?.[1].trim() ?? '';
         found.set(name, {
           name,
           title: field('title') || name,
           minutes: Number(field('minutes')) || 0,
-          parts: /^\s*part:/m.test(text),
+          parts: scripted ? /^\s*part:/m.test(text) : true,
+          scripted,
         });
       }
     }

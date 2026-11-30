@@ -23,7 +23,7 @@ from typing import Any
 
 from ..script.deck import load_deck
 from ..script.media import video_ref
-from ..script.steps import Step
+from ..script.steps import PICTURE_VERBS, Step
 from .board import picture_event, reveal_ms
 
 
@@ -204,7 +204,7 @@ def stage_events(
         if stage.video["src"] is None or not stage.video["playing"]:
             return []
         return [{"type": "video.stop", "position": stage.video_position()}]
-    if step.verb in ("image", "generate"):
+    if step.verb in PICTURE_VERBS:
         return [
             {
                 "type": "slides.write",

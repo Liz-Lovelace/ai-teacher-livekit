@@ -20,6 +20,10 @@ the job is not done, and the class goes on without it.
     CH_IMAGES      makes a picture during a class when the lecturer asks for one
                    (`generate` in a script). An image model, not a chat model: see
                    `models/images.py`. CH_IMAGES_STYLE is put before every description.
+    CH_DRAWING     draws a diagram during a class when the lecturer asks for one
+                   (`draw` in a script). A chat model, which writes the diagram as
+                   SVG: see `models/drawing.py`. CH_DRAWING_STYLE is put before every
+                   description.
 
 Providers:
 
@@ -53,12 +57,13 @@ import logging
 import os
 from typing import Any
 
+from .models.drawing import DrawingModel
 from .models.images import DEFAULT_STYLE, ImageModel
 from .models.providers import AnthropicModel, CompatibleModel, Model
 
 logger = logging.getLogger("lecturer.settings")
 
-JOBS = ("writer", "planner", "decisions", "questions", "answers", "hearing")
+JOBS = ("writer", "planner", "decisions", "questions", "answers", "hearing", "drawing")
 IMAGES = "images"  # set in the same way, but it is an image model, not a chat model
 OFF = ("", "off", "none", "0", "false", "no")
 
@@ -166,6 +171,14 @@ def image_model() -> ImageModel | None:
     return ImageModel(
         spec, model, base_url=url, api_key=key, provider=provider, style=style, extra=_extra(IMAGES)
     )
+
+
+def drawing_model() -> DrawingModel | None:
+    """The model that draws diagrams, or None if diagrams are not drawn."""
+    model = model_for("drawing")
+    if model is None:
+        return None
+    return DrawingModel(model, style=os.environ.get("CH_DRAWING_STYLE", "").strip())
 
 
 def model_for(job: str) -> Model | None:

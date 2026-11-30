@@ -8,10 +8,29 @@ are there.
 
 Built for [Curiosity Hall](https://curiosityhall.com), a non-commercial learning
 community taught by AI teachers, coming soon, and for my own self-study in
-subjects like AI safety. It is general-purpose, though: use it for classes,
-tutoring, self-study or anything else.
+subjects like AI safety. It is general-purpose, though: anything that is explained
+live to people who can ask questions (see below).
 
 This is an early open-source project, and it will change a lot.
+
+## What it can be used for
+
+It was built and tested for classes. The same parts do more than that, because a
+"lesson" is only notes on what to explain, and a "class" is any number of people:
+
+- **Classes:** a group taught together, with problems to work on, polls, breakout
+  groups, and human helpers or guest lecturers who can speak at any time.
+- **Tutoring and self-study:** a class of one. The lesson goes at that person's pace
+  and follows their questions, and they can bring a problem of their own.
+- **Live explainers:** give it notes on a paper, a news story or a product, and it
+  explains it aloud, on the board, and answers what the audience asks, writing a new
+  explanation for each question where a recorded video or a slide deck could not.
+- **Training and onboarding:** the same material for each new person or team, taught
+  when they arrive, with their questions answered and nothing kept of what they said.
+- **Beside a human teacher:** a guest lecturer can speak and share a screen at any
+  time, and the lecturer goes quiet while they do, or takes a breakout group.
+
+The uses after the first two are less tried: tell us how they go.
 
 ## Built on LiveKit
 
@@ -35,7 +54,8 @@ LiveKit does the real-time work, and the lecturer is an ordinary LiveKit agent:
 
 ## How it works
 
-A lesson is prepared ahead as a script, teaching notes and slides. A class can be:
+A lesson is prepared ahead as a script, teaching notes and slides, or as teaching
+notes alone, which can only be taught live. A class can be:
 
 - **Taught live.** A model (the writer) writes the class a few sentences ahead of the
   voice, from the lesson prep, and changes course from what the class does: it
@@ -52,7 +72,12 @@ itself, and someone who joins late is caught up from a snapshot.
 ## Features
 
 - **The board:** maths in LaTeX, drawn as it is said; pages that can be brought back;
-  marks, two columns, pictures.
+  marks, two columns, pictures, and a pointer beside the line being talked about.
+- **Drawing:** graphs of functions, tables and flowcharts, sent as data and drawn
+  exactly by each browser, with no model; and diagrams drawn during the class by a
+  chat model that writes them as SVG, is shown how they look, and corrects them.
+- **Looking back:** each student can read what was said since they joined and look at
+  earlier pages of the board, without changing what the class sees.
 - **The stage:** the board, slides, a shared screen (a real browser, sent as video)
   or a video, alone or side by side.
 - **Pictures and video:** pictures from lesson prep, or made during the class by an

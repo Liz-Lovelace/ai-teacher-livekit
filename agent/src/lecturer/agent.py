@@ -36,7 +36,8 @@ from .room.polls import Polls
 from .room.react import Reactions
 from .room.screen import ScreenShare
 from .script.lesson import load_prep, load_segment
-from .settings import image_model, limit, model_for
+from .script.steps import parse_steps
+from .settings import drawing_model, image_model, limit, model_for
 from .speech.decider import VoiceDecider
 from .speech.hearing import Hearing
 from .speech.holds import Hold
@@ -54,6 +55,10 @@ load_dotenv(ROOT / "agent" / ".env.local")
 AGENT_NAME = "lecturer"
 END_LINGER_SECONDS = 120
 GOING_BACK = "We are going back to the main class now."
+NOTHING_TO_READ = (
+    "This lesson is taught live, from its notes, and no writer model is set up here. "
+    "So there is nothing to read out. Whoever runs this class can set one in the settings."
+)
 REPORT_SECONDS = 8
 
 
@@ -107,9 +112,27 @@ def class_load(server: AgentServer) -> float:
     return min(len(server.active_jobs) / MAX_CLASSES, 1.0)
 
 
+class LecturerServer(AgentServer):
+    """A lecturer process that counts its classes, the ones being started included.
+
+    Between saying yes to a class and that class being under way (some seconds, while
+    its process starts), LiveKit's worker has to guess what the class will add to the
+    load. With no class running yet it guesses the whole threshold divided by its
+    number of idle processes, and in development that number is 0: so one class being
+    started made the process look full, and a second class asked for in those seconds
+    was refused and never got a lecturer. Two classes starting together must not
+    depend on which came first by a moment. Here a class being started counts as what
+    it is: one class.
+    """
+
+    def _get_effective_load(self) -> float:
+        starting = getattr(self, "_reserved_slots", 0)
+        return min((len(self.active_jobs) + starting) / MAX_CLASSES, 1.0)
+
+
 # Full at MAX_CLASSES: the load is then 1.0, over the threshold, and LiveKit sends
 # the next class elsewhere (or nowhere, if this is the only lecturer process).
-server = AgentServer(load_fnc=class_load, load_threshold=0.99)
+server = LecturerServer(load_fnc=class_load, load_threshold=0.99)
 
 
 @server.rtc_session(agent_name=AGENT_NAME)
@@ -124,12 +147,18 @@ async def lecture(ctx: JobContext) -> None:
     # Live: the class is written as it is taught, from the lesson prep. Otherwise the
     # script is read as written. Live needs a writer model and a script with parts.
     # Which model does which job is in `settings.py`.
-    live = job.live
+    # A lesson that is its notes alone has nothing to read: it is taught live, or not
+    # at all, wherever it is asked for (a class, or a group of one).
+    live = job.live or not segment.steps
     writer_model = model_for("writer") if live else None
     if live and writer_model is None:
         logger.warning("asked to teach live, but there is no writer model: reading the script")
     elif live and not segment.parts:
         logger.warning("asked to teach live, but the script has no parts: reading it")
+    if writer_model is None and not segment.steps:
+        # A lesson taught from its notes has nothing to read out. Say so, not nothing.
+        logger.warning("%s has no script, and there is no writer model to teach it", lesson)
+        segment.steps = parse_steps(f"title: {segment.title}\nsay: {NOTHING_TO_READ}")
     live = writer_model is not None and bool(segment.parts)
     # One class can go without the planner even when a planner model is set.
     planner_model = model_for("planner") if live and job.planner else None
@@ -191,6 +220,8 @@ async def lecture(ctx: JobContext) -> None:
     decider.folder = lesson.split("/")[0]
     if (images := image_model()) is not None:
         decider.pictures = Pictures(events, images, ctx.room.name, most=limit("images"))
+    if (drawer := drawing_model()) is not None:
+        decider.drawings = Pictures(events, drawer, ctx.room.name, most=limit("drawing"))
     run_task = asyncio.create_task(decider.run())
     floor = Floor(ctx.room, events, decider)
     decider.floor = floor

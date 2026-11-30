@@ -4,7 +4,22 @@
 export const CLASS_TOPIC = 'ch.class';
 export const SYNC_RPC = 'ch.sync';
 
-export type LineKind = 'math' | 'text' | 'title' | 'image';
+export type LineKind = 'math' | 'text' | 'title' | 'image' | 'plot' | 'table' | 'flowchart';
+
+/** A flowchart: boxes and arrows, as the text each browser lays out. */
+export type FlowFigure = { chart: string };
+
+/** A graph, as data (agent/src/lecturer/script/figures.py). A null in a curve is a
+ *  break in it. */
+export type PlotFigure = {
+  x: [number, number];
+  y: [number, number];
+  curves: { label: string; points: ([number, number] | null)[] }[];
+  points: { x: number; y: number; label: string }[];
+};
+
+/** A table: rows of cells, the first row its heading. */
+export type TableFigure = { rows: string[][] };
 export type MarkStyle = 'highlight' | 'underline' | 'box' | 'dim';
 
 export type BoardLine = {
@@ -28,6 +43,8 @@ export type BoardLine = {
   pending?: boolean;
   /** A picture that could not be made. Nothing is drawn for it. */
   failed?: boolean;
+  /** A graph (kind 'plot') or a table (kind 'table'): what is drawn, as data. */
+  figure?: PlotFigure | TableFigure | FlowFigure | null;
 };
 
 /** A video as the site that has it calls it. A file's id is `<folder>/<file>`. */
@@ -58,6 +75,8 @@ export type BoardState = {
   top: number;
   lines: BoardLine[];
   saved: Record<string, BoardLine[]>;
+  /** The line the lecturer is pointing at on the page showing, as id or id.part. */
+  pointer: string;
 };
 
 /** 'share' is a person's own screen: a guest lecturer's slides, or the helper's. */
@@ -162,6 +181,8 @@ export type Ask = { id: string; identity: string; name: string; title: string; w
 export type GroupHere = { title: string; main: string; back: boolean };
 
 export type Caption = { id: string; text: string; done: boolean };
+/** A sentence the lecturer has said, kept so that a student can read back. */
+export type Said = { id: string; text: string };
 export type Pause = { text: string; seconds: number; endsAt: number; watching?: boolean };
 export type Phase = 'waiting' | 'teaching' | 'ended';
 
@@ -175,6 +196,9 @@ export type ClassState = {
   floor: FloorState;
   polls: Poll[];
   caption: Caption | null;
+  /** What has been said since this browser joined, oldest first. Only this browser's
+   *  own record: the lecturer does not send it. */
+  said: Said[];
   pause: Pause | null;
   split: Split | null;
   asks: Ask[];
@@ -195,7 +219,9 @@ export type ClassEvent = { seq: number; t: number } & (
       space?: boolean;
       alt?: string;
       pending?: boolean;
+      figure?: PlotFigure | TableFigure | FlowFigure | null;
     }
+  | { type: 'board.point'; id: string; part?: string }
   | { type: 'board.fill'; id: string; content: string; failed?: boolean }
   | { type: 'board.erase'; id: string }
   | { type: 'board.mark'; style: MarkStyle | 'clear'; id?: string; part?: string }
@@ -264,6 +290,7 @@ export type Snapshot = {
   board: {
     page: number;
     top: number;
+    pointer?: string;
     lines: Omit<BoardLine, 'revealMs'>[];
     saved: Record<string, Omit<BoardLine, 'revealMs'>[]>;
   };

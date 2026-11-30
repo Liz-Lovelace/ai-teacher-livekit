@@ -3,6 +3,7 @@
   "board": {
    "page": 0,
    "top": 0,
+   "pointer": "",
    "lines": [],
    "saved": {}
   },
@@ -68,7 +69,7 @@
     "polls",
     1
    ],
-   "dur_ms": 100,
+   "dur_ms": 50,
    "seq": 4
   },
   {
@@ -100,7 +101,7 @@
     "polls",
     5
    ],
-   "dur_ms": 100,
+   "dur_ms": 50,
    "seq": 8
   },
   {
@@ -123,6 +124,7 @@
   "board": {
    "page": 1,
    "top": 1,
+   "pointer": "",
    "lines": [
     {
      "id": "_title",

@@ -54,3 +54,30 @@ async def test_one_hand_for_each_person() -> None:
     # Lowered from the other tab, it comes down.
     assert await floor._on_hand(call("ada__x1__tq7k2", "down")) == "ok"
     assert events.floor.hands == []
+
+
+def test_classes_that_start_together_all_get_a_lecturer() -> None:
+    """A class being started counts as one class, not as a full process: whichever of
+    two classes is asked for first, the second is still taken."""
+    from types import SimpleNamespace
+
+    from lecturer.agent import MAX_CLASSES, LecturerServer
+
+    def load(running: int, starting: int) -> float:
+        worker = SimpleNamespace(active_jobs=[object()] * running, _reserved_slots=starting)
+        return LecturerServer._get_effective_load(worker)  # type: ignore[arg-type]
+
+    assert load(0, 0) == 0
+    # The case that failed: nothing running yet, and one class being started.
+    assert load(0, 1) < 0.99
+    assert load(0, MAX_CLASSES - 1) < 0.99
+    assert load(3, MAX_CLASSES - 4) < 0.99
+    # And it is still full when it is full, however the classes are counted.
+    assert load(0, MAX_CLASSES) >= 0.99
+    assert load(MAX_CLASSES, 0) >= 0.99
+    assert load(MAX_CLASSES - 1, 1) >= 0.99
+    # LiveKit's worker still has the two things this relies on.
+    from livekit.agents import AgentServer
+
+    assert hasattr(AgentServer, "_get_effective_load")
+    assert "_reserved_slots" in AgentServer._answer_availability.__code__.co_names

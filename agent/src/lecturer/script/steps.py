@@ -41,6 +41,18 @@ The stage (what students look at) has more than the board:
     tab: <number>                  switches to that tab
     scroll: <pixels>               the shared screen scrolls down (or up, if negative)
 
+Figures, drawn exactly by each browser (`figures.py` says how they are written):
+    plot [id]: y = x^2, y = 2x + 1          a graph of one or more expressions in x
+    plot [id]: sin(x) | x 0 to 2pi | points (1, 2) A
+                                   with the range of x, of y, and points to mark
+    table [id]: x | 1 | 2 / y | 1 | 4       a table: ` / ` between rows, | between cells
+    flowchart [id]: A --> B --> C  boxes and arrows, laid out by the browser. Statements
+                                   have ; between them: `TD; A[Charge] --> B{Ready?}`
+    draw [id]: <description>       a diagram drawn now, by the drawing model. Its place
+                                   is kept at once and it appears when it is ready
+    point: <id>[.part]             a pointer beside that line, to show what is being
+    point: off                     talked about. It stays until it is moved or put away
+
 Pictures and videos (`media.py` says how files and addresses are written):
     image [id]: <file>             a picture from lesson prep, as a line on the board
     image [id] @<area>: <file>     or in a named area of the slide showing
@@ -89,19 +101,24 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from .figures import FigureError, parse_flowchart, parse_plot, parse_table
 from .media import is_picture_file, is_video
 from .media import seconds as read_time
 
 MARK_STYLES = ("highlight", "underline", "box", "dim", "clear")
 STAGE_VERBS = ("show", "slides", "slide", "video", "play", "stop")
-PICTURE_VERBS = ("image", "generate")
+PICTURE_VERBS = ("image", "generate", "draw")
+MADE_VERBS = ("generate", "draw")  # pictures made during the class, by a model
+FIGURE_VERBS = ("plot", "table", "flowchart")
 SPLITS = ("choose", "random", "helper", "one")
 MIC_MODES = ("closed", "hands", "open")
 SCREEN_VERBS = ("open", "prepare", "tab", "scroll")
 SOURCES = ("board", "slides", "screen", "video")
 
 _LINE = re.compile(
-    r"^(?P<verb>[a-z]+)(?:[ \t]+(?P<id>[A-Za-z][\w-]*))?(?:[ \t]+@(?P<at>[A-Za-z][\w-]*))?"
+    # An id may be written in square brackets (`write [g]: ...`): the description of
+    # the format shows it so, to say that it is optional, and a model takes that as read.
+    r"^(?P<verb>[a-z]+)(?:[ \t]+\[?(?P<id>[A-Za-z][\w-]*)\]?)?(?:[ \t]+@(?P<at>[A-Za-z][\w-]*))?"
     r"[ \t]*:[ \t]?(?P<rest>.*)$"
 )
 _DECK = re.compile(r"^[a-z0-9-]+/[a-z0-9-]+$")
@@ -136,6 +153,7 @@ class Step:
     space: bool = False  # write/note: leave a gap above this line
     start: float = -1.0  # play: the moment to play from, in seconds (-1: where it is)
     groups: list[tuple[str, str]] = field(default_factory=list)  # split: title, what
+    figure: dict[str, object] | None = None  # plot/table: what is drawn, as data
     line_no: int = 0
 
 
@@ -218,20 +236,29 @@ class StepParser:
         area = m["at"] or ""
         n = self._line_no
         if area and verb not in ("write", "note", *PICTURE_VERBS):
-            raise self._fail("only write, note, image and generate take an @area")
+            raise self._fail("only write, note, image, generate and draw take an @area")
 
         if verb == "say":
             if ident or not rest:
                 raise self._fail("say takes text and no id")
             return Step("say", text=rest, line_no=n)
 
-        if verb in ("write", "note", *PICTURE_VERBS):
+        if verb in ("write", "note", *PICTURE_VERBS, *FIGURE_VERBS):
             if not rest:
                 raise self._fail(f"{verb} needs content")
+            figure = None
+            if verb in FIGURE_VERBS:
+                try:
+                    if verb == "flowchart":
+                        figure = {"chart": parse_flowchart(rest)}
+                    else:
+                        figure = parse_plot(rest) if verb == "plot" else parse_table(rest)
+                except FigureError as e:
+                    raise self._fail(f"{verb}: {e}") from None
             if verb == "image" and not is_picture_file(rest):
                 raise self._fail("image takes a picture file from lesson prep, such as cell.jpg")
-            if verb == "generate" and len(rest) > 600:
-                raise self._fail("generate takes a description of 600 characters at most")
+            if verb in MADE_VERBS and len(rest) > 600:
+                raise self._fail(f"{verb} takes a description of 600 characters at most")
             # A part's name becomes an attribute in the page, so it must be a plain word.
             for name in re.findall(r"\\part\{([^}]*)\}", rest) if verb == "write" else []:
                 if not re.fullmatch(r"[A-Za-z][\w-]*", name):
@@ -245,7 +272,7 @@ class StepParser:
             seen.add(ident)
             if area:
                 return Step(verb, text=rest, id=ident, on="slide", area=area, line_no=n)
-            step = Step(verb, text=rest, id=ident, line_no=n)
+            step = Step(verb, text=rest, id=ident, figure=figure, line_no=n)
             step.col, step.beside, step.space = self._col, self._beside, self._space
             self._beside, self._space = "", False
             return step
@@ -322,6 +349,16 @@ class StepParser:
             if t["id"] not in self._seen:
                 raise self._fail(f"mark: nothing called {t['id']!r} on the board")
             return Step("mark", style=style, id=t["id"], part=part, line_no=n)
+
+        if verb == "point":
+            if ident:
+                raise self._fail("point takes a line on the board, or off")
+            if rest == "off":
+                return Step("point", line_no=n)
+            t = _TARGET.match(rest)
+            if not t or t["id"] not in self._seen:
+                raise self._fail(f"point: nothing called {rest!r} on the board")
+            return Step("point", id=t["id"], part=t["part"] or "", line_no=n)
 
         if verb == "show":
             rows = [] if ident else self._stage_rows(rest)

@@ -57,7 +57,7 @@ from typing import Any
 from livekit import api, rtc
 
 from ..job import LecturerJob
-from ..script.lesson import lesson_file
+from ..script.lesson import is_lesson
 from ..script.steps import Step
 from .events import ClassEvents
 from .floor import STAFF, person_of, role_of
@@ -248,7 +248,7 @@ class Groups:
         out: list[Group] = []
         for n, (title, what) in enumerate(step.groups, 1):
             room = f"{stem}-g{n}-{uuid.uuid4().hex[:4]}"
-            prepared = bool(_LESSON.match(what)) and lesson_file(f"{what}.seg").is_file()
+            prepared = bool(_LESSON.match(what)) and is_lesson(what)
             if prepared:
                 out.append(Group(f"g{n}", title, "", what, "", room))
             elif not self._live:

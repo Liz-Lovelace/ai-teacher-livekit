@@ -18,10 +18,11 @@ lecturer finds them: in lessons/, or the folders in CH_LESSONS_DIR.
 
 from __future__ import annotations
 
+import re
 import sys
 
 from .script.deck import DeckError, parse_deck
-from .script.lesson import lesson_file, load_prep
+from .script.lesson import is_lesson, lesson_file, load_prep
 from .script.media import picture_file, video_ref, videos_in
 from .script.steps import StepError
 
@@ -32,14 +33,37 @@ def check(name: str) -> list[tuple[str, str]]:
     """What is right and wrong with a lesson, as (kind, text): ok, note or problem."""
     out: list[tuple[str, str]] = []
     script = lesson_file(f"{name}.seg")
-    if not script.is_file():
-        return [("problem", f"no script at {script} (a lesson is <course>/<lesson>.seg)")]
+    if not is_lesson(name):
+        return [
+            (
+                "problem",
+                f"no lesson at {script.with_suffix('')}: a lesson is a script "
+                "(<course>/<lesson>.seg), or notes that begin with a --- header "
+                "(<course>/<lesson>.notes.md)",
+            )
+        ]
     try:
         prep = load_prep(name)
     except (StepError, ValueError) as e:
-        return [("problem", f"the script does not read: {e}")]
+        return [("problem", f"the lesson does not read: {e}")]
     seg = prep.segment
     folder = name.split("/")[0]
+    if not script.is_file():
+        # Notes alone: taught live or not at all.
+        total = sum(p.minutes for p in seg.parts)
+        slot = f", in a slot of {seg.minutes:g}" if seg.minutes else " (no `minutes` in the header)"
+        out.append(("ok", f'the notes read, with no script: "{seg.title}"'))
+        out.append(("ok", f"{len(seg.parts)} parts, {total:g} minutes between them{slot}"))
+        out.append(
+            ("note", "it is taught live only: with no writer model there is nothing to read")
+        )
+        if seg.minutes and total > seg.minutes:
+            out.append(("note", f"the parts add up to more than the slot ({seg.minutes:g})"))
+        for found in sorted(
+            set(re.findall(r"`([\w.-]+\.(?:svg|png|jpg|jpeg|webp|gif))`", prep.notes))
+        ):
+            out += file_there(f"{folder}/{found}", "picture")
+        return out
     out.append(("ok", f'the script reads: {len(seg.steps)} steps, "{seg.title}"'))
 
     # Time.
@@ -101,7 +125,10 @@ def check(name: str) -> list[tuple[str, str]]:
             out.append(("problem", f"line {step.line_no}: no slide area called {step.area!r}"))
 
     # Pictures and video files.
+    drawn = False
     for step in seg.steps:
+        if step.verb == "draw":
+            drawn = True
         if step.verb == "image":
             found = picture_file(step.text, folder)
             if found:
@@ -110,6 +137,9 @@ def check(name: str) -> list[tuple[str, str]]:
             ref = video_ref(step.text, folder)
             if ref is not None and ref.kind == "file":
                 out += file_there(ref.id, "video", step.line_no)
+
+    if drawn:
+        out.append(("note", "it has `draw` steps: they need a drawing model (CH_DRAWING)"))
 
     # Web videos a live teacher may play.
     web = {

@@ -1,9 +1,9 @@
 """Pictures made during a class.
 
-When the lecturer asks for a picture (`generate`), its place on the board or the slide
-is kept at once, and this makes the picture beside the lesson, which goes on. When it
-is ready it is saved where the web app can serve it, and a `fill` event puts it in its
-place. If it cannot be made, the place is closed up and the lecturer is shown that.
+When the lecturer asks for a picture (`generate`, by the image model) or a diagram
+(`draw`, by the drawing model), its place on the board or the slide is kept at once,
+and this makes the picture beside the lesson, which goes on. When it is ready it is
+saved where the web app can serve it, and a `fill` event puts it in its place. If it cannot be made, the place is closed up and the lecturer is shown that.
 
 Made pictures are kept in one folder per class (`generated/<room>/`, or under
 CH_GENERATED_DIR). The web app serves them from there, so for now the lecturer and
@@ -20,6 +20,7 @@ import time
 import uuid
 from pathlib import Path
 
+from ..models.drawing import DrawingModel
 from ..models.images import ImageModel
 from ..models.providers import ModelError
 from .events import ClassEvents
@@ -35,7 +36,12 @@ def generated_dir() -> Path:
 
 class Pictures:
     def __init__(
-        self, events: ClassEvents, model: ImageModel, room: str, *, most: int | None = None
+        self,
+        events: ClassEvents,
+        model: ImageModel | DrawingModel,
+        room: str,
+        *,
+        most: int | None = None,
     ) -> None:
         self._events = events
         self._model = model

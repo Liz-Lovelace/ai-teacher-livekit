@@ -1320,3 +1320,249 @@ a {
 .ch-elsewhere p {
   margin: 0 0 0.25rem;
 }
+
+/* Figures: graphs and tables, drawn from data. */
+.ch-line-figure {
+  width: min(100%, 560px);
+}
+
+.ch-figure {
+  margin: 0;
+}
+
+.ch-plot {
+  display: block;
+  width: 100%;
+  height: auto;
+  color: var(--ink);
+}
+
+.ch-plot-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.ch-plot-axis {
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.ch-plot-number {
+  fill: var(--muted);
+  font-size: 12px;
+}
+
+.ch-plot-curve {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+/* Drawn from left to right as it is talked about, like a line on the board. */
+.ch-plot-drawn {
+  stroke-dasharray: 1;
+  animation-name: ch-draw;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+
+@keyframes ch-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ch-plot-drawn {
+    animation: none;
+  }
+}
+
+.ch-plot-point {
+  fill: var(--ink);
+  stroke: var(--panel);
+  stroke-width: 1.5;
+}
+
+.ch-plot-label {
+  fill: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ch-plot-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 4px 0 0 46px;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.ch-plot-key i {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-radius: 2px;
+}
+
+.ch-table {
+  border-collapse: collapse;
+  font-size: 20px;
+}
+
+.ch-table th,
+.ch-table td {
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  text-align: center;
+  font-weight: 400;
+}
+
+.ch-table thead th {
+  font-weight: 600;
+  border-bottom: 2px solid var(--muted);
+}
+
+.ch-table tbody th {
+  text-align: left;
+}
+
+/* The pointer: a mark beside the line the lecturer is talking about. */
+.ch-board-cell {
+  position: relative;
+}
+
+.ch-pointed::before {
+  content: '';
+  position: absolute;
+  left: -18px;
+  top: 50%;
+  width: 0;
+  height: 0;
+  margin-top: -7px;
+  border-top: 7px solid transparent;
+  border-bottom: 7px solid transparent;
+  border-left: 11px solid var(--accent);
+}
+
+.ch-board-space.ch-pointed::before {
+  top: calc(50% + 15px);
+}
+
+/* Looking back: what was said and written, for one student, beside the class. */
+.ch-back {
+  width: min(460px, 42vw);
+  flex: none;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.ch-back-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.ch-back section {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 14px;
+}
+
+.ch-back h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ch-back-board {
+  flex: 3;
+  border-bottom: 1px solid var(--line);
+}
+
+.ch-back-said {
+  flex: 2;
+}
+
+.ch-back-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.ch-back-page {
+  flex: 1;
+  min-height: 0;
+}
+
+/* The page is the class's board, smaller, so that it fits beside the class. */
+.ch-back-page .ch-board-page {
+  padding: 14px 22px 20px;
+  zoom: 0.7;
+}
+
+.ch-back-said ol {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.ch-back-said li {
+  padding: 3px 0;
+}
+
+.ch-back-none {
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+@media (max-width: 900px) {
+  .ch-back {
+    width: auto;
+    height: 50%;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+
+/* A flowchart, laid out by the browser. */
+.ch-flow svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.ch-flow-waiting {
+  min-height: 120px;
+}
+
+.ch-flow-plain {
+  margin: 0;
+  font: inherit;
+  font-size: 18px;
+  white-space: pre-wrap;
+}

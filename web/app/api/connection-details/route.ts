@@ -4,7 +4,7 @@
 // schedule has it, joining is rate-limited, and the lecturer agent is sent to the
 // room if it has not been already.
 
-import { findLessonFile } from '@/lib/lessons';
+import { lessonExists } from '@/lib/lessons';
 import { findSession, nowMs, OPEN_ROOMS, stateOf } from '@/lib/schedule';
 import type { ConnectionDetails } from '@/lib/types';
 import {
@@ -110,6 +110,7 @@ export async function POST(request: NextRequest) {
       return say('There is no class with this name.', 404);
     }
     const lesson = String(lecturer.lesson);
+    // A lesson that does not exist would leave the room waiting for a lecturer for ever.
     if (!group && (!/^[a-z0-9-]+\/[a-z0-9-]+$/.test(lesson) || !(await lessonExists(lesson)))) {
       return say('This class has no lesson to teach yet.', 400);
     }
@@ -251,11 +252,6 @@ function staffRole(as: string, code: string): 'student' | 'helper' | 'guest' | n
   if (as !== 'helper' && as !== 'guest') return 'student';
   const wanted = as === 'helper' ? process.env.CH_HELPER_CODE : process.env.CH_GUEST_CODE;
   return wanted && code === wanted ? as : null;
-}
-
-/** A lesson that does not exist would leave the room waiting for a lecturer for ever. */
-async function lessonExists(lesson: string): Promise<boolean> {
-  return (await findLessonFile(`${lesson}.seg`)) !== null;
 }
 
 /**

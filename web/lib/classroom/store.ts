@@ -86,11 +86,12 @@ export const emptyState: ClassState = {
   synced: false,
   phase: 'waiting',
   plan: {},
-  board: { page: 0, top: 0, lines: [], saved: {} },
+  board: { page: 0, top: 0, lines: [], saved: {}, pointer: '' },
   stage: emptyStage,
   floor: emptyFloor,
   polls: [],
   caption: null,
+  said: [],
   pause: null,
   split: null,
   asks: [],
@@ -135,14 +136,26 @@ export function boardRows(lines: BoardLine[]): Map<string, number> {
 export function reduceBoard(board: BoardState, ev: ClassEvent): BoardState {
   switch (ev.type) {
     case 'board.clear':
-      return { page: board.top + 1, top: board.top + 1, lines: [], saved: keep(board) };
+      return {
+        page: board.top + 1,
+        top: board.top + 1,
+        lines: [],
+        saved: keep(board),
+        pointer: '',
+      };
     case 'board.show': {
       if (ev.page === board.page) return board;
       const back = board.saved[ev.page];
       if (!back && ev.page > board.top) return board;
       const saved = keep(board);
       delete saved[ev.page];
-      return { ...board, page: ev.page, lines: back ?? [], saved };
+      return { ...board, page: ev.page, lines: back ?? [], saved, pointer: '' };
+    }
+    case 'board.point': {
+      // At a line on the page showing, or put away.
+      if (!ev.id) return { ...board, pointer: '' };
+      if (!board.lines.some((ln) => ln.id === ev.id)) return board;
+      return { ...board, pointer: ev.part ? `${ev.id}.${ev.part}` : ev.id };
     }
     case 'board.write':
       return {
@@ -159,6 +172,7 @@ export function reduceBoard(board: BoardState, ev: ClassEvent): BoardState {
             beside: ev.beside ?? '',
             space: ev.space ?? false,
             ...(ev.kind === 'image' ? { alt: ev.alt ?? '', pending: ev.pending ?? false } : {}),
+            ...(ev.figure ? { figure: ev.figure } : {}),
           },
         ],
       };
@@ -175,7 +189,11 @@ export function reduceBoard(board: BoardState, ev: ClassEvent): BoardState {
       return { ...board, lines: fill(board.lines), saved };
     }
     case 'board.erase':
-      return { ...board, lines: board.lines.filter((ln) => ln.id !== ev.id) };
+      return {
+        ...board,
+        lines: board.lines.filter((ln) => ln.id !== ev.id),
+        pointer: board.pointer.split('.')[0] === ev.id ? '' : board.pointer,
+      };
     case 'board.mark': {
       const part = ev.part ?? '';
       return {
@@ -294,7 +312,15 @@ export function reduceStage(
 function reduce(state: ClassState, ev: ClassEvent, now: number): ClassState {
   switch (ev.type) {
     case 'say':
-      return { ...state, caption: { id: ev.id, text: ev.text, done: false }, pause: null };
+      return {
+        ...state,
+        caption: { id: ev.id, text: ev.text, done: false },
+        // A sentence that was cut off and said again is one sentence.
+        said: [...state.said.filter((s) => s.id !== ev.id), { id: ev.id, text: ev.text }].slice(
+          -MOST_SAID,
+        ),
+        pause: null,
+      };
     case 'heard':
     case 'cut':
       return state.caption?.id === ev.id
@@ -376,8 +402,12 @@ function reduce(state: ClassState, ev: ClassEvent, now: number): ClassState {
   }
 }
 
-function fromSnapshot(snap: Snapshot, now: number): ClassState {
+/** How many sentences are kept to read back: a long class's worth. */
+const MOST_SAID = 1500;
+
+function fromSnapshot(snap: Snapshot, now: number, said: ClassState['said']): ClassState {
   return {
+    said,
     synced: true,
     phase: snap.phase,
     plan: snap.plan ?? {},
@@ -386,6 +416,7 @@ function fromSnapshot(snap: Snapshot, now: number): ClassState {
       top: snap.board.top ?? snap.board.page,
       lines: snap.board.lines.map((ln) => ({ ...ln })),
       saved: { ...(snap.board.saved ?? {}) },
+      pointer: snap.board.pointer ?? '',
     },
     // A snapshot gives the moment the video is at as it was made, which is now.
     stage: snap.stage
@@ -440,7 +471,8 @@ export class ClassStore {
       // While we are in step, a snapshot from before our place has nothing new.
       // (While waiting for one, any snapshot is taken: later events are in the buffer.)
       if (this.state.synced && msg.seq < this.lastSeq) return;
-      this.state = fromSnapshot(msg, now);
+      // What was said is this browser's own record, so a new snapshot keeps it.
+      this.state = fromSnapshot(msg, now, this.state.said);
       this.lastSeq = msg.seq;
     } else {
       for (const ev of msg.events) {

@@ -31,7 +31,7 @@ from ..room.react import Reactions
 from ..room.screen import ScreenShare
 from ..room.stage import Stage, stage_events
 from ..script.lesson import Segment
-from ..script.steps import SCREEN_VERBS, STAGE_VERBS, Step
+from ..script.steps import MADE_VERBS, SCREEN_VERBS, STAGE_VERBS, Step
 from .voice import Clip, Voice
 
 logger = logging.getLogger("lecturer.decider")
@@ -142,6 +142,7 @@ class VoiceDecider:
         self.reactions: Reactions | None = None
         self.polls: Polls | None = None
         self.pictures: Pictures | None = None  # makes pictures, if there is an image model
+        self.drawings: Pictures | None = None  # draws diagrams, if there is a drawing model
         self.groups: Groups | None = None  # splits the class into groups
         self.folder = ""  # the lesson's own folder: where a file named without one is
         self._side_tasks: set[asyncio.Task[None]] = set()
@@ -372,10 +373,11 @@ class VoiceDecider:
                     self._after(self.groups.close(step.text))
                 else:  # one student taken aside, while the class goes on
                     self._after(self._aside(step))
-            elif step.verb == "generate" and self.pictures is None:
-                # No image model: the lesson goes on without the picture.
-                logger.warning("skipped a picture: no image model is set")
-                self._events.note("step_failed", verb="generate", error="no image model")
+            elif step.verb in MADE_VERBS and self._maker(step) is None:
+                # No model for it: the lesson goes on without the picture.
+                what = "image" if step.verb == "generate" else "drawing"
+                logger.warning("skipped a picture: no %s model is set", what)
+                self._events.note("step_failed", verb=step.verb, error=f"no {what} model")
             elif step.verb in STAGE_VERBS or step.on == "slide":
                 if step.verb == "show":
                     self._screen_do(step)  # the screen takes the shape of its pane
@@ -399,9 +401,13 @@ class VoiceDecider:
                     logger.warning("skipped %s: %s", step.verb, e)
                     self._events.note("step_failed", verb=step.verb, error=str(e))
                     continue
-            if step.verb == "generate" and self.pictures is not None:
-                self.pictures.make(step.id, step.text, step.on)
+            if step.verb in MADE_VERBS and (maker := self._maker(step)) is not None:
+                maker.make(step.id, step.text, step.on)
         return out
+
+    def _maker(self, step: Step) -> Pictures | None:
+        """What makes this step's picture: the image model, or the drawing model."""
+        return self.pictures if step.verb == "generate" else self.drawings
 
     async def _aside(self, step: Step) -> None:
         assert self.groups is not None

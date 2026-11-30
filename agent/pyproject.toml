@@ -24,6 +24,10 @@ dependencies = [
 openai = [
     "livekit-plugins-openai~=1.8.0",
 ]
+# Renders a drawn diagram, so that the model that drew it can be shown it.
+draw = [
+    "resvg-py>=0.5",
+]
 
 [dependency-groups]
 dev = [

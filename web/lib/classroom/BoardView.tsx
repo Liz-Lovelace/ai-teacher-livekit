@@ -2,6 +2,7 @@
 
 import katex from 'katex';
 import * as React from 'react';
+import { Flowchart, isFlow, isPlot, isTable, Plot, Table } from './Figure';
 import { boardRows } from './store';
 import type { BoardLine, BoardState } from './types';
 
@@ -146,6 +147,21 @@ function Line({ line }: { line: BoardLine }) {
       <div ref={layer} className="ch-part-marks" aria-hidden="true" />
       {line.kind === 'image' ? (
         <Picture line={line} />
+      ) : line.kind === 'plot' && isPlot(line.figure) ? (
+        <div className="ch-line ch-line-figure">
+          <Plot figure={line.figure} drawMs={line.revealMs} alt={`A graph of ${line.content}`} />
+        </div>
+      ) : line.kind === 'table' && isTable(line.figure) ? (
+        <div
+          className={`ch-line ch-line-figure${line.revealMs ? ' ch-reveal' : ''}`}
+          style={reveal}
+        >
+          <Table figure={line.figure} />
+        </div>
+      ) : line.kind === 'flowchart' && isFlow(line.figure) ? (
+        <div className="ch-line ch-line-figure">
+          <Flowchart figure={line.figure} alt={`A flowchart: ${line.content}`} />
+        </div>
       ) : html !== null ? (
         <div className={className} style={reveal} dangerouslySetInnerHTML={{ __html: html }} />
       ) : (
@@ -161,7 +177,16 @@ export const MemoLine = React.memo(Line);
 
 const NO_LINES: BoardLine[] = [];
 
-export function BoardView({ board, page: fixed }: { board: BoardState; page?: number }) {
+export function BoardView({
+  board,
+  page: fixed,
+  still,
+}: {
+  board: BoardState;
+  page?: number;
+  /** A student is reading this page for themselves: it does not move with the class. */
+  still?: boolean;
+}) {
   const end = React.useRef<HTMLDivElement>(null);
   // A pane may be fixed to one page of the board. Otherwise it shows the current one.
   const page = fixed ?? board.page;
@@ -172,8 +197,10 @@ export function BoardView({ board, page: fixed }: { board: BoardState; page?: nu
 
   // Keep the newest line in view, as a lecturer would by moving down the board.
   React.useEffect(() => {
-    end.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
-  }, [count, page]);
+    if (!still) end.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
+  }, [count, page, still]);
+  // The pointer is on the page showing now, and only there.
+  const pointed = page === board.page && !still ? board.pointer.split('.')[0] : '';
 
   return (
     <div className="ch-board" aria-label="Board">
@@ -181,7 +208,9 @@ export function BoardView({ board, page: fixed }: { board: BoardState; page?: nu
         {lines.map((line) => (
           <div
             key={`${page}:${line.id}`}
-            className={`ch-board-cell${line.space ? ' ch-board-space' : ''}`}
+            className={`ch-board-cell${line.space ? ' ch-board-space' : ''}${
+              pointed && line.id === pointed ? ' ch-pointed' : ''
+            }`}
             style={{
               gridRow: rows.get(line.id),
               gridColumn: line.kind === 'title' ? '1 / -1' : line.col === 1 ? 2 : 1,

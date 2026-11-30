@@ -40,7 +40,8 @@ export default async function Page() {
         {lessons.length === 0 ? (
           <p>
             There are no lessons yet. A lesson is a script,{' '}
-            <code>lessons/&lt;course&gt;/&lt;lesson&gt;.seg</code>.
+            <code>lessons/&lt;course&gt;/&lt;lesson&gt;.seg</code>, or teaching notes with a header,{' '}
+            <code>lessons/&lt;course&gt;/&lt;lesson&gt;.notes.md</code>.
           </p>
         ) : (
           <ul>
@@ -48,6 +49,20 @@ export default async function Page() {
               // A room name is letters, numbers and hyphens, 64 at most.
               const room = `${lesson.name.replace('/', '-').slice(0, 50)}-${fresh}`;
               const query = `lesson=${lesson.name}`;
+              if (!lesson.scripted) {
+                // Notes with no script: there is nothing to read, so it is taught live.
+                return (
+                  <li key={lesson.name}>
+                    <Link href={`/class/live-${room}?${query}`}>{lesson.title}</Link> (
+                    <code>{lesson.name}</code>
+                    {lesson.minutes ? `, about ${lesson.minutes} minutes` : ''}, taught live from
+                    its notes: needs a model key){' '}
+                    <Link href={`/class/live-${room}?${query}&as=helper&code=${HELPER_CODE}`}>
+                      as the helper
+                    </Link>
+                  </li>
+                );
+              }
               return (
                 <li key={lesson.name}>
                   <Link href={`/class/${room}?${query}`}>{lesson.title}</Link> (

@@ -1,0 +1,25 @@
+---
+id: figures
+course: test
+title: Figures on the board
+cover: optional
+source: A short test of graphs, tables, flowcharts and the pointer. Not a lesson.
+---
+title: Figures
+say: Here is a graph of two functions, with a point marked on it.
+plot g: y = x^2, y = 2x + 1 | x -3 to 3 | points (1, 1) A
+say: And a table of the first one's values.
+table t: x | 1 | 2 | 3 / $x^2$ | 1 | 4 | 9
+point: g
+say: The pointer is beside the graph now.
+flowchart f: TD; A[Pick x] --> B[Square it]; B --> C{Bigger than 4?}
+point: t
+say: And now beside the table.
+erase: t
+say: The table has gone, and the pointer with it.
+title: A second page
+note n: A new page has no pointer.
+point: n
+say: Until one is put there.
+point: off
+say: That is the end of the test.
