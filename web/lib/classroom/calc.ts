@@ -41,7 +41,10 @@ function tokens(text: string): Token[] {
     .replace(/π/g, 'pi')
     .replace(/√/g, 'sqrt')
     .replace(/\*\*/g, '^')
-    .replace(/,/g, '');
+    // A comma is taken out only where it sets off thousands: 1,000 and 12,345,678.
+    .replace(/(?<![\d.,])\d{1,3}(?:,\d{3})+(?![\d,])/g, (number) => number.replace(/,/g, ''));
+  // Any other comma may be a decimal comma (3,5), and guessing would give a wrong answer.
+  if (tidy.includes(',')) throw new CalcError('Write decimals with a point: 3.5');
   const pattern = /\s*(?:((?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)|([A-Za-z]+)|(\S))/g;
   let m: RegExpExecArray | null;
   while ((m = pattern.exec(tidy))) {
@@ -92,7 +95,15 @@ export function calculate(text: string, options: CalcOptions = {}): number {
   // Things written side by side are multiplied, and stay together: 1/2pi is 1/(2pi).
   const beside = (): number => {
     let left = signed();
-    while (peek() && (peek().kind !== 'op' || is('('))) left *= power();
+    while (peek() && (peek().kind !== 'op' || is('('))) {
+      // 2pi and 3(4 + 1) are multiplying as it is written. Two numbers are not: 1 000
+      // or 1.2.3 is a slip, and must not be answered as a product.
+      if (peek().kind === 'num' && list[at - 1].kind === 'num')
+        throw new CalcError(
+          `I cannot read "${list[at - 1].text} ${peek().text}": is a sign missing?`,
+        );
+      left *= power();
+    }
     return left;
   };
   const signed = (): number => {
@@ -112,6 +123,15 @@ export function calculate(text: string, options: CalcOptions = {}): number {
     at++;
     return Math.pow(base, signed());
   };
+  // sin, cos and tan without the crumbs of working in binary: sin(180 degrees) and
+  // sin(pi) are 0, not 1.2e-16, and tan(90 degrees) has no answer, not 1.6e16. A value
+  // is taken as zero only when the angle itself is not tiny (sin(1e-16) is 1e-16).
+  const angle = (name: string, radians: number): number => {
+    const zero = (value: number) => Math.abs(value) < 1e-15 && Math.abs(radians) > 1e-9;
+    if (name === 'tan' && zero(Math.cos(radians))) throw new CalcError('tan has no answer there');
+    const value = FUNCTIONS[name](radians);
+    return zero(value) ? 0 : value;
+  };
   const atom = (): number => {
     const token = list[at++];
     if (!token) throw new CalcError('It stops too soon');
@@ -124,7 +144,7 @@ export function calculate(text: string, options: CalcOptions = {}): number {
       if (token.text in CONSTANTS) return CONSTANTS[token.text];
       if (!is('(')) throw new CalcError(`${token.text} needs brackets: ${token.text}(...)`);
       const inside = atom();
-      if (ANGLE_IN.has(token.text)) return FUNCTIONS[token.text](inside * toRadians);
+      if (ANGLE_IN.has(token.text)) return angle(token.text, inside * toRadians);
       if (ANGLE_OUT.has(token.text)) return FUNCTIONS[token.text](inside) / toRadians;
       return FUNCTIONS[token.text](inside);
     }
@@ -157,5 +177,13 @@ export function shownNumber(value: number): string {
       .replace(/\.?0+e/, 'e')
       .replace('e+', 'e');
   }
-  return String(Number(value.toPrecision(10)));
+  const short = Number(value.toPrecision(10));
+  // A large number that ten figures cannot hold is shown with an exponent, so that it
+  // is seen to be rounded: 123456789012 is not shown as 123456789000.
+  if (size >= 1e10 && short !== value)
+    return value
+      .toExponential(9)
+      .replace(/\.?0+e/, 'e')
+      .replace('e+', 'e');
+  return String(short);
 }

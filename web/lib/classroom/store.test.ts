@@ -59,6 +59,29 @@ describe('ClassStore', () => {
     expect(s.hasGap()).toBe(false);
   });
 
+  it('offers the calculator only in a lesson that asks for it', () => {
+    const s = new ClassStore();
+    s.receive(snap(0));
+    expect(s.state.plan.calculator).toBeFalsy();
+    const plan = (seq: number, segment: string, calculator?: boolean): ClassEvent => ({
+      seq,
+      t: 0,
+      type: 'plan',
+      segment,
+      title: segment,
+      ...(calculator === undefined ? {} : { calculator }),
+    });
+    s.receive({ type: 'events', events: [plan(1, 'sums', true)] });
+    expect(s.state.plan.calculator).toBe(true);
+    // The next lesson says nothing (an older lecturer says nothing at all): hidden again.
+    s.receive({ type: 'events', events: [plan(2, 'essay')] });
+    expect(s.state.plan.calculator).toBe(false);
+    // Someone who joins late is told by the snapshot.
+    const late = new ClassStore();
+    late.receive({ ...snap(1), plan: { segment: 'sums', title: 'sums', calculator: true } });
+    expect(late.state.plan.calculator).toBe(true);
+  });
+
   it('marks and clears a named part', () => {
     const s = new ClassStore();
     s.receive(snap(0, ['g']));

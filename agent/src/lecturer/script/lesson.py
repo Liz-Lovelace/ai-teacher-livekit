@@ -14,6 +14,9 @@ as written.
     title: The chain rule
     say: ...
 
+A lesson that wants students to have the calculator says so in its header, with
+`calculator: on`. Without that line the class page does not offer one.
+
 A longer lesson is divided into parts, so that the live lecturer knows where it is,
 what is still to come, and what may be cut:
 
@@ -94,6 +97,7 @@ class Segment:
     source: str
     steps: list[Step]
     parts: list[Part] = field(default_factory=list)  # empty if the script has no part lines
+    calculator: bool = False  # students are offered the calculator (`calculator: on`)
 
 
 @dataclass
@@ -152,6 +156,9 @@ def parse_segment(text: str) -> Segment:
     cover = head.get("cover", "must")
     if cover not in ("must", "optional"):
         raise ValueError("cover is must or optional")
+    calculator = head.get("calculator", "off")
+    if calculator not in ("on", "off"):
+        raise ValueError("calculator is on or off")
     try:
         minutes = _minutes(head.get("minutes") or "0")  # 0 or blank: it does not say
     except ValueError:
@@ -186,6 +193,7 @@ def parse_segment(text: str) -> Segment:
         source=head.get("source", ""),
         steps=steps,
         parts=parts,
+        calculator=calculator == "on",
     )
 
 

@@ -159,6 +159,7 @@ class VoiceDecider:
         self._watch_scale = watch_scale
         self._segment: str | None = None
         self._titles: dict[str, str] = {}
+        self._calculators: dict[str, bool] = {}
         self._skip_pause = asyncio.Event()
         self._skip_groups = asyncio.Event()  # ends time in groups, and nothing else does
         self._may_speak = asyncio.Event()
@@ -183,12 +184,14 @@ class VoiceDecider:
         self._prefetch()
 
     def enqueue_segment(self, segment: Segment) -> None:
-        self.name_segment(segment.id, segment.title)
+        self.name_segment(segment.id, segment.title, calculator=segment.calculator)
         self.enqueue(*utterances_from_steps(segment.steps, segment.id))
 
-    def name_segment(self, segment_id: str, title: str) -> None:
-        """Give the title shown to the class while utterances of this segment play."""
+    def name_segment(self, segment_id: str, title: str, *, calculator: bool = False) -> None:
+        """Give the title shown to the class while utterances of this segment play, and
+        whether its students are offered the calculator."""
         self._titles[segment_id] = title
+        self._calculators[segment_id] = calculator
 
     def unspoken(self, source: str) -> list[Utterance]:
         """What is waiting from this source and has not been started.
@@ -459,7 +462,12 @@ class VoiceDecider:
         first: list[dict[str, Any]] = []
         if utt.pos and utt.pos[0] != self._segment:
             first.append(
-                {"type": "plan", "segment": utt.pos[0], "title": self._titles.get(utt.pos[0], "")}
+                {
+                    "type": "plan",
+                    "segment": utt.pos[0],
+                    "title": self._titles.get(utt.pos[0], ""),
+                    "calculator": self._calculators.get(utt.pos[0], False),
+                }
             )
 
         if utt.text:

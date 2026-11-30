@@ -640,7 +640,11 @@ class Teacher:
             index = ids.index(self._start_at)
             self._at = ids[index - 1] if index else ""
         self._decider.listeners.append(self._on_voice)
-        self._decider.name_segment(self._prep.segment.id, self._prep.segment.title)
+        self._decider.name_segment(
+            self._prep.segment.id,
+            self._prep.segment.title,
+            calculator=self._prep.segment.calculator,
+        )
         reason = "start"
         try:
             while reason:

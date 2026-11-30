@@ -4,6 +4,7 @@ course: example
 title: Why a cone is a third
 cover: must
 minutes: 15
+calculator: on
 source: An example lesson for this repo. The maths is standard; problem types follow Illustrative Mathematics Geometry, Unit 5 (Solid Geometry).
 ---
 

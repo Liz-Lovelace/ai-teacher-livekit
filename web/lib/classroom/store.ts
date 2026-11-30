@@ -353,7 +353,10 @@ function reduce(state: ClassState, ev: ClassEvent, now: number): ClassState {
     case 'pause.end':
       return { ...state, pause: null };
     case 'plan':
-      return { ...state, plan: { segment: ev.segment, title: ev.title } };
+      return {
+        ...state,
+        plan: { segment: ev.segment, title: ev.title, calculator: ev.calculator === true },
+      };
     case 'phase':
       return { ...state, phase: ev.phase };
     case 'split.open':

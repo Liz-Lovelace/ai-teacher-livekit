@@ -213,3 +213,27 @@ async def test_with_no_voice_a_sentence_still_takes_its_time() -> None:
     await asyncio.sleep(0.05)
     voice.stop()
     assert not (await stopping).completed
+
+
+async def test_the_calculator_is_offered_only_where_the_lesson_asks():
+    import pytest
+
+    from lecturer.script.lesson import load_segment, parse_segment, segment_from_notes
+
+    head = "---\nid: {}\ncourse: c\ntitle: T\n{}---\nsay: Hello there.\n"
+    assert parse_segment(head.format("a", "")).calculator is False  # hidden unless asked for
+    assert parse_segment(head.format("a", "calculator: off\n")).calculator is False
+    assert parse_segment(head.format("a", "calculator: on\n")).calculator is True
+    assert segment_from_notes(head.format("a", "calculator: on\n")).calculator is True
+    with pytest.raises(ValueError, match="calculator is on or off"):
+        parse_segment(head.format("a", "calculator: yes\n"))
+    assert load_segment("example/cone").calculator is True  # the example is a maths lesson
+
+    # And the class is told with the lesson's title, each lesson for itself.
+    voice, events = PretendVoice(0.01), FakeEvents()
+    decider = VoiceDecider(voice, events, gap_ms=0)  # type: ignore[arg-type]
+    decider.enqueue_segment(parse_segment(head.format("sums", "calculator: on\n")))
+    decider.enqueue_segment(parse_segment(head.format("essay", "")))
+    await run(decider)
+    plans = [(e["segment"], e["calculator"]) for e in events.sent if e["type"] == "plan"]
+    assert plans == [("sums", True), ("essay", False)]

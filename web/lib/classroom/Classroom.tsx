@@ -195,13 +195,16 @@ export function Classroom({
           >
             Look back
           </button>
-          <button
-            className="ch-button"
-            aria-pressed={calculating}
-            onClick={() => setCalculating(!calculating)}
-          >
-            Calculator
-          </button>
+          {/* Only in a lesson that asks for one (`calculator: on` in its header). */}
+          {cls.plan.calculator ? (
+            <button
+              className="ch-button"
+              aria-pressed={calculating}
+              onClick={() => setCalculating(!calculating)}
+            >
+              Calculator
+            </button>
+          ) : null}
           <button
             className="ch-button"
             aria-pressed={chatOpen}
@@ -267,7 +270,9 @@ export function Classroom({
         {chatOpen ? <ChatPanel room={room} chat={chat} polls={cls.polls} /> : null}
       </div>
 
-      {calculating ? <Calculator onClose={() => setCalculating(false)} /> : null}
+      {calculating && cls.plan.calculator ? (
+        <Calculator onClose={() => setCalculating(false)} />
+      ) : null}
       <RoomAudioRenderer volume={volume / 100} muted={!sound.here} />
       {sound.here ? null : (
         <button className="ch-button ch-start-audio" onClick={sound.take}>

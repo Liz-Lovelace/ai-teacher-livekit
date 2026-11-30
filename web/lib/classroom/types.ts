@@ -190,7 +190,8 @@ export type ClassState = {
   /** False until a snapshot has arrived, and again while we wait for a new one. */
   synced: boolean;
   phase: Phase;
-  plan: { segment?: string; title?: string };
+  /** `calculator`: the lesson offers its students the calculator (its header says so). */
+  plan: { segment?: string; title?: string; calculator?: boolean };
   board: BoardState;
   stage: StageState;
   floor: FloorState;
@@ -266,7 +267,7 @@ export type ClassEvent = { seq: number; t: number } & (
   | { type: 'cut'; id: string; heard_ms: number }
   | { type: 'pause'; seconds: number; text?: string; watching?: boolean }
   | { type: 'pause.end' }
-  | { type: 'plan'; segment: string; title?: string }
+  | { type: 'plan'; segment: string; title?: string; calculator?: boolean }
   | { type: 'phase'; phase: Phase }
   | {
       type: 'split.open';
@@ -289,7 +290,8 @@ export type Snapshot = {
   type: 'snapshot';
   seq: number;
   phase: Phase;
-  plan: { segment?: string; title?: string };
+  /** `calculator`: the lesson offers its students the calculator (its header says so). */
+  plan: { segment?: string; title?: string; calculator?: boolean };
   board: {
     page: number;
     top: number;
