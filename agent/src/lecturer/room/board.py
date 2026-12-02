@@ -61,13 +61,21 @@ class Line:
 
     def describe(self) -> str:
         """The line in words, for a model that is shown the board."""
-        if self.figure is not None:
-            return figures.describe(self.kind, self.content)
-        if self.kind != "image":
-            return self.content
-        state = " (still being made)" if self.pending else ""
-        state = " (could not be made: nothing is shown)" if self.failed else state
-        return f"a picture: {self.alt}{state}"
+        return describe_line(self.to_json())
+
+
+def describe_line(line: dict[str, Any]) -> str:
+    """A line in words, for a model that is shown it: one written on the board, or one
+    written on a slide (`stage.py` keeps those as they are sent). The one place this
+    is said, so that a picture that could not be made is said to be missing wherever
+    it was to be."""
+    if line.get("figure") is not None:
+        return figures.describe(line["kind"], line["content"])
+    if line["kind"] != "image":
+        return str(line["content"])
+    state = " (still being made)" if line.get("pending") else ""
+    state = " (could not be made: nothing is shown)" if line.get("failed") else state
+    return f"a picture: {line.get('alt', '')}{state}"
 
 
 @dataclass

@@ -12,11 +12,8 @@ import type { ClassEvent, Snapshot } from './types';
 const folder = new URL('../../../agent/tests/shared/', import.meta.url);
 const recordings = readdirSync(folder).filter((name) => name.endsWith('.json'));
 
-type Recording = {
-  start: Pick<Snapshot, 'board' | 'stage' | 'floor' | 'polls'>;
-  events: ClassEvent[];
-  state: Pick<Snapshot, 'board' | 'stage' | 'floor' | 'polls'>;
-};
+type Kept = Pick<Snapshot, 'board' | 'stage' | 'floor' | 'polls' | 'split' | 'asks' | 'group'>;
+type Recording = { start: Kept; events: ClassEvent[]; state: Kept };
 
 function snapshot(seq: number, state: Partial<Snapshot>): Snapshot {
   return {
@@ -30,20 +27,40 @@ function snapshot(seq: number, state: Partial<Snapshot>): Snapshot {
   } as Snapshot;
 }
 
-/** The state both sides keep, without what only a browser has: how long a line that
- *  arrived live takes to be drawn, and when a video is at by this browser's clock. */
+/** A line as both sides keep it. Not how long it takes to be drawn, which only a
+ *  browser that saw it arrive has. And a picture that has not failed is the same
+ *  whether that is said (`failed: false`, as a snapshot says it) or left out (as a
+ *  browser that saw it written has it). */
+function line<L extends { kind: string; revealMs?: number; failed?: boolean }>(ln: L) {
+  const { revealMs: _drawing, ...kept } = ln;
+  return kept.kind === 'image' ? { ...kept, failed: kept.failed ?? false } : kept;
+}
+
+/** The state both sides keep, without what only a browser has (see `line`, and when
+ *  a video is at by this browser's clock). A group that has not ended is the same
+ *  whether that is said or left out. */
 function shared(store: ClassStore) {
-  const { board, stage, floor, polls } = store.state;
-  const lines = board.lines.map(({ revealMs: _drawing, ...line }) => line);
+  const { board, stage, floor, polls, split, asks, group } = store.state;
+  const saved: typeof board.saved = {};
+  for (const [page, written] of Object.entries(board.saved)) saved[page] = written.map(line);
   const ink: typeof stage.ink = {};
-  for (const [slide, written] of Object.entries(stage.ink)) {
-    ink[slide] = written.map(({ revealMs: _drawing, ...line }) => line);
-  }
+  for (const [slide, written] of Object.entries(stage.ink)) ink[slide] = written.map(line);
   return {
-    board: { ...board, lines },
-    stage: { ...stage, ink, video: { ...stage.video, at: 0 } },
+    board: { ...board, lines: board.lines.map(line), saved },
+    stage: {
+      ...stage,
+      ink,
+      sound: { src: stage.sound.src, plays: stage.sound.plays },
+      video: { ...stage.video, at: 0 },
+    },
     floor,
     polls,
+    split: split && {
+      ...split,
+      groups: split.groups.map((g) => ({ ...g, ended: g.ended ?? false })),
+    },
+    asks,
+    group,
   };
 }
 

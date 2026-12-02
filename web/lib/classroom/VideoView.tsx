@@ -80,9 +80,10 @@ function twitchTime(seconds: number): string {
 
 /** The address of the site's own player, built here from what the site calls the
  *  video. Nothing a student typed is used as an address. */
-function playerAddress(src: VideoSrc, video: VideoState): string | null {
+function playerAddress(src: VideoSrc, video: VideoState, origin: string): string | null {
+  if (!origin) return null;
   const start = Math.floor(momentNow(video));
-  const host = window.location.hostname;
+  const host = new URL(origin).hostname;
   if (src.kind === 'youtube' && /^[\w-]{11}$/.test(src.id)) {
     // The address YouTube gives for showing a video without it shaping what the
     // viewer is later shown on YouTube.
@@ -93,7 +94,7 @@ function playerAddress(src: VideoSrc, video: VideoState): string | null {
       rel: '0',
       // So that the page can tell the player to turn its subtitles off (below).
       enablejsapi: '1',
-      origin: window.location.origin,
+      origin,
     });
     return `https://www.youtube-nocookie.com/embed/${src.id}?${q}`;
   }
@@ -115,11 +116,16 @@ function playerAddress(src: VideoSrc, video: VideoState): string | null {
  * that needs nothing from the site but its player, and no script of theirs in our page.
  * Its sound is the player's own, so the person watching sets it there.
  */
+const subscribeOrigin = () => () => {};
+const readOrigin = () => window.location.origin;
+const serverOrigin = () => '';
+
 function SiteVideo({ src, video }: { src: VideoSrc; video: VideoState }) {
+  const origin = React.useSyncExternalStore(subscribeOrigin, readOrigin, serverOrigin);
   const address = React.useMemo(
-    () => playerAddress(src, video),
+    () => playerAddress(src, video, origin),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [src.kind, src.id, src.form, video.playing, video.position, video.at],
+    [src.kind, src.id, src.form, video.playing, video.position, video.at, origin],
   );
   const frame = React.useRef<HTMLIFrameElement>(null);
   // Subtitles start off, as most people expect: some videos turn them on by
@@ -136,6 +142,7 @@ function SiteVideo({ src, video }: { src: VideoSrc; video: VideoState }) {
       }, ms);
     }
   }, [src.kind]);
+  if (!origin) return null;
   if (!address) return <div className="ch-pane-empty">This video cannot be shown.</div>;
   return (
     <iframe

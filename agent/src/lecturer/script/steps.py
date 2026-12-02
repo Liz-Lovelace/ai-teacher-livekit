@@ -33,6 +33,8 @@ The stage (what students look at) has more than the board:
     show: board Rates multiply | board   or to one board page, by its title
     slides: <deck>                 loads a deck from lesson prep, as <course>/<deck>
     slide: <number | next | back>
+    step: <number | next | back>   the slide showing goes to that step, or on or back one
+    step: replay                   shows the change to the step it is at once more
     slide: new <title>             makes a new, empty slide at the end of the deck and
                                    shows it (with no deck loaded, it is the first slide
                                    of a new one). For a question that deserves a slide
@@ -58,6 +60,8 @@ Figures, drawn exactly by each browser (`figures.py` says how they are written):
                                    is kept at once and it appears when it is ready
     point: <id>[.part]             a pointer beside that line, to show what is being
     point: off                     talked about. It stays until it is moved or put away
+    point: slide.<name>            a pointer at a named item, area or part of the slide
+                                   showing. `point: off` puts both pointers away
 
 Pictures and videos (`media.py` says how files and addresses are written):
     image [id]: <file>             a picture from lesson prep, as a line on the board
@@ -73,6 +77,9 @@ Pictures and videos (`media.py` says how files and addresses are written):
                                    then stops it
     play: at <time> [for <seconds>]    from that moment: 1:20, or a number of seconds
     stop:                          stops the video where it is
+    sound: <file>                  plays a sound file from lesson prep (.mp3, .m4a, .ogg,
+                                   .opus, .wav) to the class, once. Never an address
+    sound: off                     stops it
 
 Groups (`room/groups.py`): the class splits, and each group has its own lecturer.
     split: <how> [<minutes>] | <title> = <what> | <title> = <what> ...
@@ -108,11 +115,11 @@ import re
 from dataclasses import dataclass, field
 
 from .figures import FigureError, parse_flowchart, parse_plot, parse_table
-from .media import is_picture_file, is_video
+from .media import is_picture_file, is_video, sound_file
 from .media import seconds as read_time
 
 MARK_STYLES = ("highlight", "underline", "box", "dim", "clear")
-STAGE_VERBS = ("show", "slides", "slide", "newslide", "video", "play", "stop")
+STAGE_VERBS = ("show", "slides", "slide", "newslide", "step", "video", "play", "stop", "sound")
 MOST_NEW_SLIDES = 40  # slides one class may make
 PICTURE_VERBS = ("image", "generate", "draw")
 MADE_VERBS = ("generate", "draw")  # pictures made during the class, by a model
@@ -370,6 +377,9 @@ class StepParser:
             if rest == "off":
                 return Step("point", line_no=n)
             t = _TARGET.match(rest)
+            if t and t["id"] == "slide" and t["part"]:
+                # A part of the slide showing. As for mark, a wrong name is not drawn.
+                return Step("point", id="slide", part=t["part"], on="slide", line_no=n)
             if not t or t["id"] not in self._seen:
                 raise self._fail(f"point: nothing called {rest!r} on the board")
             return Step("point", id=t["id"], part=t["part"] or "", line_no=n)
@@ -385,6 +395,13 @@ class StepParser:
                 raise self._fail("slides takes a deck name, as <course>/<deck>")
             self._inked = set()
             return Step("slides", text=rest, line_no=n)
+
+        if verb == "step":
+            if ident or not (
+                rest in ("next", "back", "replay") or (_number(rest) and int(rest) >= 1)
+            ):
+                raise self._fail("step takes a number, next, back or replay")
+            return Step("step", text=rest, line_no=n)
 
         if verb == "slide" and not ident and rest.split(maxsplit=1)[:1] == ["new"]:
             title = rest[3:].strip()
@@ -427,6 +444,13 @@ class StepParser:
             except ValueError:
                 raise self._fail("play is written as `play: [at <time>] [for <seconds>]`") from None
             return Step("play", start=start, seconds=watch, line_no=n)
+
+        if verb == "sound":
+            if ident:
+                raise self._fail("sound takes a sound file, or off")
+            if rest != "off" and not sound_file(rest, "-"):
+                raise self._fail("sound takes a sound file from lesson prep, such as bells.mp3")
+            return Step("sound", text=rest, line_no=n)
 
         if verb == "stop":
             if ident or rest:

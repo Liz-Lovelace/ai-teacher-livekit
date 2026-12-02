@@ -5,7 +5,7 @@
 // (several are separated by `:`, or `;` on Windows, and the first that has the file
 // wins). The lecturer looks in the same places (`agent/src/lecturer/script/lesson.py`).
 
-import { access, readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 
 export const LESSONS_DIRS: string[] = (
@@ -21,11 +21,12 @@ export async function findLessonFile(...parts: string[]): Promise<string | null>
     const file = path.resolve(dir, ...parts);
     // Never outside the folder, whatever the parts are.
     if (!file.startsWith(dir + path.sep)) continue;
-    const there = await access(file).then(
-      () => true,
-      () => false,
-    );
-    if (there) return file;
+    try {
+      const [root, actual] = await Promise.all([realpath(dir), realpath(file)]);
+      if (actual.startsWith(root + path.sep)) return actual;
+    } catch {
+      // This lesson folder has no such file.
+    }
   }
   return null;
 }
@@ -97,4 +98,20 @@ export async function listLessons(): Promise<LessonListing[]> {
     }
   }
   return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Every deck of slides in the lessons folders, as `<course>/<deck>`. For the
+ *  development index. */
+export async function listDecks(): Promise<string[]> {
+  const found = new Set<string>();
+  for (const dir of LESSONS_DIRS) {
+    for (const course of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      if (!course.isDirectory() || !PLAIN.test(course.name)) continue;
+      for (const file of await readdir(path.join(dir, course.name)).catch(() => [])) {
+        const deck = file.endsWith('.deck') ? file.slice(0, -5) : '';
+        if (PLAIN.test(deck)) found.add(`${course.name}/${deck}`);
+      }
+    }
+  }
+  return [...found].sort();
 }

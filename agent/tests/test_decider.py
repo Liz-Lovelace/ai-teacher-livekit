@@ -170,7 +170,7 @@ async def test_a_reaction_is_noted_and_done_from_everyone_ends_the_pause():
             self.closed = True
 
     await reactions._read(Stream("do", "ne"), "a")  # type: ignore[arg-type]
-    assert reactions.recent("done", 5) == 1 and ended == [True]
+    assert reactions._done == {"a"} and ended == [True]
 
     # A stream far longer than any reaction is dropped part-way and closed.
     huge = Stream(*["x" * 1000] * 50)

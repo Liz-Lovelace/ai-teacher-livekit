@@ -13,6 +13,11 @@ new slide (`slide: new`), and lines in a slide's own body (written `@slide`), wh
 sit under what the slide had. Like everything else on the stage these are events, so
 someone who joins late sees the slides as they are now.
 
+A slide can have steps, and each slide keeps the step it is at. A step is only a
+number: the browser makes the slide look as it does at that step, however it got there.
+`seen` is the furthest step of each slide that the class has been shown, so that a
+student who looks back is not shown what has not come yet.
+
 A video (a file from lesson prep, or one on YouTube or Twitch) is not sent by the
 lecturer at all. Each browser plays it for itself, and the lecturer only says which
 video, whether it is playing, and from what moment. So it plays smoothly and with its
@@ -23,11 +28,11 @@ time. It is seen in a `video` pane of the stage, or in a slide that holds it.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..script.deck import load_deck
-from ..script.media import video_ref
+from ..script.media import sound_file, video_ref
 from ..script.steps import FIGURE_VERBS, PICTURE_VERBS, Step
 from .board import picture_event, reveal_ms
 
@@ -42,6 +47,15 @@ class Stage:
     # Per slide: what the lecturer has written on it, and marks on its named parts.
     ink: dict[int, list[dict[str, Any]]] = field(default_factory=dict)
     marks: dict[int, dict[str, str]] = field(default_factory=dict)
+    # Per slide: the named item, area or part the lecturer is pointing at.
+    pointer: dict[int, str] = field(default_factory=dict)
+    # The sound playing, or last played: its file, and how many have been started, so
+    # a browser knows a new one has. One who joins later does not hear it.
+    sound: dict[str, Any] = field(default_factory=lambda: {"src": None, "plays": 0})
+    # Per slide: the step it is `at` (1 if it is not here), and how many times the
+    # change to a step has been shown again (`plays`), so browsers know to do it.
+    steps: dict[int, dict[str, int]] = field(default_factory=dict)
+    seen: dict[int, int] = field(default_factory=dict)  # per slide: the furthest step shown
     # The shared screen's tabs, as a browser's tab strip would show them.
     screen: dict[str, Any] = field(
         default_factory=lambda: {"on": False, "tabs": [], "active": 0, "failed": False}
@@ -72,7 +86,7 @@ class Stage:
                 n = pane.get("slide", self.slide)
                 if 1 <= n <= self.slide_count():
                     for item in self.deck["slides"][n - 1]["items"]:
-                        if item["kind"] == "video":
+                        if item["kind"] == "video" and item.get("step", 1) <= self.step_at(n):
                             return dict(item["video"])
         return self.video["src"]
 
@@ -91,6 +105,10 @@ class Stage:
                 if lines
             },
             "marks": {str(n): dict(marks) for n, marks in self.marks.items() if marks},
+            "pointer": {str(n): name for n, name in self.pointer.items() if name},
+            "sound": dict(self.sound),
+            "steps": {str(n): dict(step) for n, step in self.steps.items()},
+            "seen": {str(n): step for n, step in self.seen.items()},
             "screen": dict(self.screen),
         }
 
@@ -105,6 +123,10 @@ class Stage:
                 for n, lines in snap["ink"].items()
             },
             marks={int(n): dict(marks) for n, marks in snap["marks"].items()},
+            pointer={int(n): name for n, name in snap.get("pointer", {}).items()},
+            sound=dict(snap.get("sound") or cls().sound),
+            steps={int(n): dict(step) for n, step in snap.get("steps", {}).items()},
+            seen={int(n): step for n, step in snap.get("seen", {}).items()},
             screen=dict(snap["screen"]),
             video=dict(snap.get("video") or cls().video),
             _since=time.time(),
@@ -113,12 +135,48 @@ class Stage:
     def slide_count(self) -> int:
         return len(self.deck["slides"]) if self.deck else 0
 
+    def showing(self) -> dict[str, Any] | None:
+        """The current slide, as browsers have it."""
+        return self.deck["slides"][self.slide - 1] if self.deck else None
+
+    def step_count(self, n: int) -> int:
+        if not self.deck or not 1 <= n <= self.slide_count():
+            return 1
+        return int(self.deck["slides"][n - 1].get("steps", 1))
+
+    def step_at(self, n: int) -> int:
+        return self.steps.get(n, {}).get("at", 1)
+
+    def visible_slides(self) -> list[int]:
+        return list(
+            dict.fromkeys(
+                n
+                for row in self.rows
+                for pane in row
+                if pane["source"] == "slides"
+                and 1 <= (n := pane.get("slide", self.slide)) <= self.slide_count()
+            )
+        )
+
     def apply(self, ev: dict[str, Any]) -> None:
+        self._apply(ev)
+        for n in self.visible_slides():
+            self.seen[n] = max(self.seen.get(n, 0), self.step_at(n))
+
+    def _apply(self, ev: dict[str, Any]) -> None:
         t = ev["type"]
         if t == "stage.show":
             self.rows = [[dict(pane) for pane in row] for row in ev["rows"]]
         elif t == "slides.load":
             self.deck, self.slide, self.ink, self.marks = ev["deck"], 1, {}, {}
+            self.steps, self.seen, self.pointer = {}, {}, {}
+        elif t == "slides.step":
+            if 1 <= ev["at"] <= self.step_count(self.slide):
+                plays = self.steps.get(self.slide, {}).get("plays", 0)
+                self.steps[self.slide] = {
+                    "at": ev["at"],
+                    "plays": plays + (1 if ev.get("replay") else 0),
+                }
         elif t == "slides.go":
             if 1 <= ev["n"] <= self.slide_count():
                 self.slide = ev["n"]
@@ -174,6 +232,13 @@ class Stage:
             }
         elif t == "slides.mark":
             self._mark(ev)
+        elif t == "slides.point":
+            # One pointer at a time.
+            self.pointer = {self.slide: ev["name"]} if ev.get("name") else {}
+        elif t == "sound.play":
+            self.sound = {"src": ev["src"], "plays": self.sound["plays"] + 1}
+        elif t == "sound.stop":
+            self.sound = {**self.sound, "src": None}
         elif t == "screen.state":
             self.screen = {
                 "on": ev["on"],
@@ -203,11 +268,60 @@ class Stage:
                 line["marks"].clear()
 
 
+def _step_sound(
+    slide: dict[str, Any] | None, at: int, forward: bool = True
+) -> list[dict[str, Any]]:
+    """The sound a slide plays on reaching step `at`, going forward."""
+    src = (slide or {}).get("sounds", {}).get(str(at))
+    return [{"type": "sound.play", "src": src}] if src and forward else []
+
+
+def _show_with_sound(stage: Stage, event: dict[str, Any]) -> list[dict[str, Any]]:
+    """Play the opening cue only when a slide first becomes visible, including fixed panes."""
+    after = replace(stage, seen=dict(stage.seen))
+    after.apply(event)
+    already_seen = {} if event["type"] == "slides.load" else stage.seen
+    out = [event]
+    for n in after.visible_slides():
+        if n not in already_seen and after.step_at(n) == 1 and after.deck:
+            out.extend(_step_sound(after.deck["slides"][n - 1], 1))
+    return out
+
+
 def stage_events(
     step: Step, stage: Stage, sentence_ms: float | None = None, folder: str = ""
 ) -> list[dict[str, Any]]:
     """Turn one stage step into the events sent to browsers. `folder` is the lesson's
     own folder, where a file named without one is looked for."""
+    showing = stage.showing()
+    if step.area and showing and "html" in showing:
+        # On a designed slide: in one of its areas, beside one of its parts, or (`@slide`)
+        # on a note laid over its corner.
+        known = {*showing["areas"], *showing.get("parts", []), "slide"}
+        if step.area not in known:
+            parts = ", ".join(showing.get("parts", [])) or "none"
+            raise ValueError(f"this slide has no part called {step.area!r} (its parts: {parts})")
+    if step.verb == "step":
+        if showing is None:
+            raise ValueError("there is no slide to step through")
+        at, last = stage.step_at(stage.slide), stage.step_count(stage.slide)
+        visible = stage.slide in stage.visible_slides()
+        if step.text == "replay":
+            # Nothing comes before the first step, so there is no change to show.
+            if at <= 1:
+                return []
+            return [
+                {"type": "slides.step", "at": at, "replay": True},
+                *_step_sound(showing, at, visible),
+            ]
+        to = {"next": at + 1, "back": at - 1}.get(step.text) or (
+            int(step.text) if step.text.isdecimal() else 1
+        )
+        to = min(max(to, 1), last)
+        return [
+            {"type": "slides.step", "at": to},
+            *_step_sound(showing, to, forward=visible and to > at),
+        ]
     if step.verb == "video":
         ref = video_ref(step.text, folder)
         if ref is None:
@@ -228,6 +342,13 @@ def stage_events(
         # With no time to watch it, the lecturer goes on talking, so it is turned down.
         out.append({"type": "video.play", "position": position, "quiet": step.seconds <= 0})
         return out
+    if step.verb == "sound":
+        if step.text == "off":
+            return [{"type": "sound.stop"}] if stage.sound["src"] else []
+        src = sound_file(step.text, folder)
+        if src is None:
+            raise ValueError(f"not a sound file that can be played: {step.text!r}")
+        return [{"type": "sound.play", "src": src}]
     if step.verb == "stop":
         if stage.video["src"] is None or not stage.video["playing"]:
             return []
@@ -259,9 +380,12 @@ def stage_events(
     if step.verb == "newslide":
         return [{"type": "slides.add", "slide": {"title": step.text}}]
     if step.verb == "show":
-        return [{"type": "stage.show", "rows": [[dict(pane) for pane in row] for row in step.rows]}]
+        return _show_with_sound(
+            stage,
+            {"type": "stage.show", "rows": [[dict(pane) for pane in row] for row in step.rows]},
+        )
     if step.verb == "slides":
-        return [{"type": "slides.load", "deck": load_deck(step.text)}]
+        return _show_with_sound(stage, {"type": "slides.load", "deck": load_deck(step.text)})
     if step.verb == "slide":
         if step.text == "next":
             n = stage.slide + 1
@@ -270,7 +394,9 @@ def stage_events(
         else:
             n = int(step.text)
         n = min(max(n, 1), max(stage.slide_count(), 1))
-        return [{"type": "slides.go", "n": n}]
+        return _show_with_sound(stage, {"type": "slides.go", "n": n})
+    if step.verb == "point":
+        return [{"type": "slides.point", "name": step.part}]
     if step.verb in ("write", "note"):
         return [
             {

@@ -1,0 +1,675 @@
+{
+ "start": {
+  "board": {
+   "page": 0,
+   "top": 0,
+   "pointer": "",
+   "lines": [],
+   "saved": {}
+  },
+  "stage": {
+   "video": {
+    "src": null,
+    "playing": false,
+    "position": 0.0,
+    "quiet": false
+   },
+   "rows": [
+    [
+     {
+      "source": "board"
+     }
+    ]
+   ],
+   "deck": null,
+   "slide": 1,
+   "ink": {},
+   "marks": {},
+   "pointer": {},
+   "sound": {
+    "src": null,
+    "plays": 0
+   },
+   "steps": {},
+   "seen": {},
+   "screen": {
+    "on": false,
+    "tabs": [],
+    "active": 0,
+    "failed": false
+   }
+  },
+  "floor": {
+   "mode": "hands",
+   "prompt": "",
+   "hands": [],
+   "speaker": null,
+   "paused": false
+  },
+  "polls": [],
+  "split": null,
+  "asks": [],
+  "group": {
+   "title": "Again",
+   "main": "class-0",
+   "back": false
+  }
+ },
+ "events": [
+  {
+   "type": "plan",
+   "segment": "rest",
+   "title": "The rest",
+   "calculator": false,
+   "seq": 1
+  },
+  {
+   "type": "board.clear",
+   "seq": 2
+  },
+  {
+   "type": "board.write",
+   "id": "_title",
+   "kind": "title",
+   "content": "The rest",
+   "reveal_ms": 400,
+   "seq": 3
+  },
+  {
+   "type": "say",
+   "id": "0000000000",
+   "text": "Some things are sent as the class goes, and no script sends them.",
+   "source": "script",
+   "pos": [
+    "rest",
+    1
+   ],
+   "dur_ms": 50,
+   "seq": 4
+  },
+  {
+   "type": "heard",
+   "id": "0000000000",
+   "seq": 5
+  },
+  {
+   "type": "phase",
+   "phase": "teaching",
+   "seq": 6
+  },
+  {
+   "type": "board.write",
+   "id": "w1",
+   "kind": "math",
+   "content": "x^2 + 1",
+   "col": 0,
+   "beside": "",
+   "space": false,
+   "reveal_ms": 500,
+   "seq": 7
+  },
+  {
+   "type": "board.write",
+   "id": "ready",
+   "kind": "image",
+   "content": "",
+   "col": 0,
+   "beside": "",
+   "space": false,
+   "alt": "a cell",
+   "pending": true,
+   "reveal_ms": 400,
+   "seq": 8
+  },
+  {
+   "type": "board.write",
+   "id": "waiting",
+   "kind": "image",
+   "content": "",
+   "col": 0,
+   "beside": "",
+   "space": false,
+   "alt": "a wall",
+   "pending": true,
+   "reveal_ms": 400,
+   "seq": 9
+  },
+  {
+   "type": "board.mark",
+   "style": "highlight",
+   "id": "w1",
+   "seq": 10
+  },
+  {
+   "type": "board.mark",
+   "style": "box",
+   "id": "w1",
+   "part": "x^2",
+   "seq": 11
+  },
+  {
+   "type": "board.mark",
+   "style": "underline",
+   "id": "ready",
+   "seq": 12
+  },
+  {
+   "type": "board.mark",
+   "style": "clear",
+   "id": "ready",
+   "seq": 13
+  },
+  {
+   "type": "board.clear",
+   "seq": 14
+  },
+  {
+   "type": "board.fill",
+   "id": "ready",
+   "content": "class-files/class-1/1-0a1b2c3d.png",
+   "seq": 15
+  },
+  {
+   "type": "board.write",
+   "id": "never",
+   "kind": "image",
+   "content": "",
+   "col": 0,
+   "beside": "",
+   "space": false,
+   "alt": "a map",
+   "pending": true,
+   "reveal_ms": 400,
+   "seq": 16
+  },
+  {
+   "type": "board.fill",
+   "id": "never",
+   "content": "",
+   "failed": true,
+   "seq": 17
+  },
+  {
+   "type": "board.write",
+   "id": "w2",
+   "kind": "text",
+   "content": "a note",
+   "col": 0,
+   "beside": "",
+   "space": false,
+   "reveal_ms": 500,
+   "seq": 18
+  },
+  {
+   "type": "board.mark",
+   "style": "dim",
+   "id": "w2",
+   "seq": 19
+  },
+  {
+   "type": "board.mark",
+   "style": "clear",
+   "seq": 20
+  },
+  {
+   "type": "slides.add",
+   "slide": {
+    "title": "Made in class"
+   },
+   "seq": 21
+  },
+  {
+   "type": "stage.show",
+   "rows": [
+    [
+     {
+      "source": "slides"
+     },
+     {
+      "source": "video"
+     }
+    ]
+   ],
+   "seq": 22
+  },
+  {
+   "type": "slides.write",
+   "id": "leaf",
+   "kind": "image",
+   "content": "",
+   "alt": "a leaf",
+   "pending": true,
+   "reveal_ms": 400,
+   "area": "slide",
+   "seq": 23
+  },
+  {
+   "type": "slides.write",
+   "id": "root",
+   "kind": "image",
+   "content": "",
+   "alt": "a root",
+   "pending": true,
+   "reveal_ms": 400,
+   "area": "slide",
+   "seq": 24
+  },
+  {
+   "type": "slides.write",
+   "id": "stem",
+   "kind": "image",
+   "content": "",
+   "alt": "a stem",
+   "pending": true,
+   "reveal_ms": 400,
+   "area": "slide",
+   "seq": 25
+  },
+  {
+   "type": "slides.add",
+   "slide": {
+    "title": "Another"
+   },
+   "seq": 26
+  },
+  {
+   "type": "slides.fill",
+   "id": "leaf",
+   "content": "class-files/class-1/2-4e5f6a7b.png",
+   "seq": 27
+  },
+  {
+   "type": "slides.fill",
+   "id": "root",
+   "content": "",
+   "failed": true,
+   "seq": 28
+  },
+  {
+   "type": "video.load",
+   "src": {
+    "kind": "youtube",
+    "id": "abcdefghijk",
+    "form": ""
+   },
+   "seq": 29
+  },
+  {
+   "type": "video.play",
+   "position": 12.0,
+   "quiet": true,
+   "seq": 30
+  },
+  {
+   "type": "video.stop",
+   "position": 30.5,
+   "seq": 31
+  },
+  {
+   "type": "screen.state",
+   "on": true,
+   "tabs": [
+    {
+     "title": "A page",
+     "url": "https://example.org/"
+    }
+   ],
+   "active": 0,
+   "failed": false,
+   "seq": 32
+  },
+  {
+   "type": "poll.open",
+   "id": "p1",
+   "question": "Which?",
+   "options": [
+    "This",
+    "That"
+   ],
+   "seq": 33
+  },
+  {
+   "type": "poll.results",
+   "id": "p1",
+   "counts": [
+    2,
+    1
+   ],
+   "seq": 34
+  },
+  {
+   "type": "say",
+   "id": "s1",
+   "text": "Into groups, then.",
+   "seq": 35
+  },
+  {
+   "type": "cut",
+   "id": "s1",
+   "heard_ms": 400,
+   "seq": 36
+  },
+  {
+   "type": "split.open",
+   "how": "random",
+   "minutes": 5.0,
+   "groups": [
+    {
+     "id": "g1",
+     "title": "Again",
+     "about": "Explain pairing again",
+     "room": "class-1-g1-0a1b"
+    },
+    {
+     "id": "g2",
+     "title": "On",
+     "about": "Harder problems",
+     "room": "class-1-g2-2c3d"
+    }
+   ],
+   "to": {
+    "ada": "g1"
+   },
+   "seq": 37
+  },
+  {
+   "type": "split.assign",
+   "identity": "bo",
+   "group": "g2",
+   "seq": 38
+  },
+  {
+   "type": "split.ended",
+   "group": "g1",
+   "seq": 39
+  },
+  {
+   "type": "split.close",
+   "seq": 40
+  },
+  {
+   "type": "split.ask",
+   "id": "a1",
+   "identity": "ada",
+   "name": "Ada",
+   "title": "A word",
+   "why": "x",
+   "seq": 41
+  },
+  {
+   "type": "split.ask",
+   "id": "a2",
+   "identity": "bo",
+   "name": "Bo",
+   "title": "A word",
+   "why": "y",
+   "seq": 42
+  },
+  {
+   "type": "split.asked",
+   "id": "a1",
+   "ok": true,
+   "seq": 43
+  },
+  {
+   "type": "split.open",
+   "how": "one",
+   "minutes": 4.0,
+   "groups": [
+    {
+     "id": "g1",
+     "title": "Again",
+     "about": "Explain pairing again",
+     "room": "class-1-g1-0a1b"
+    }
+   ],
+   "to": {
+    "ada": "g1"
+   },
+   "seq": 44
+  },
+  {
+   "type": "split.assign",
+   "identity": "ada__2",
+   "group": "g1",
+   "seq": 45
+  },
+  {
+   "type": "split.ended",
+   "group": "g1",
+   "seq": 46
+  },
+  {
+   "type": "split.back",
+   "room": "class-0",
+   "seq": 47
+  }
+ ],
+ "state": {
+  "board": {
+   "page": 2,
+   "top": 2,
+   "pointer": "",
+   "lines": [
+    {
+     "id": "never",
+     "kind": "image",
+     "content": "",
+     "marks": {},
+     "col": 0,
+     "beside": "",
+     "space": false,
+     "alt": "a map",
+     "pending": false,
+     "failed": true
+    },
+    {
+     "id": "w2",
+     "kind": "text",
+     "content": "a note",
+     "marks": {},
+     "col": 0,
+     "beside": "",
+     "space": false
+    }
+   ],
+   "saved": {
+    "1": [
+     {
+      "id": "_title",
+      "kind": "title",
+      "content": "The rest",
+      "marks": {},
+      "col": 0,
+      "beside": "",
+      "space": false
+     },
+     {
+      "id": "w1",
+      "kind": "math",
+      "content": "x^2 + 1",
+      "marks": {
+       "": "highlight",
+       "x^2": "box"
+      },
+      "col": 0,
+      "beside": "",
+      "space": false
+     },
+     {
+      "id": "ready",
+      "kind": "image",
+      "content": "class-files/class-1/1-0a1b2c3d.png",
+      "marks": {},
+      "col": 0,
+      "beside": "",
+      "space": false,
+      "alt": "a cell",
+      "pending": false,
+      "failed": false
+     },
+     {
+      "id": "waiting",
+      "kind": "image",
+      "content": "",
+      "marks": {},
+      "col": 0,
+      "beside": "",
+      "space": false,
+      "alt": "a wall",
+      "pending": true,
+      "failed": false
+     }
+    ]
+   }
+  },
+  "stage": {
+   "video": {
+    "src": {
+     "kind": "youtube",
+     "id": "abcdefghijk",
+     "form": ""
+    },
+    "playing": false,
+    "position": 30.5,
+    "quiet": false
+   },
+   "rows": [
+    [
+     {
+      "source": "slides"
+     },
+     {
+      "source": "video"
+     }
+    ]
+   ],
+   "deck": {
+    "id": "live",
+    "title": "",
+    "slides": [
+     {
+      "title": "Made in class",
+      "items": [],
+      "areas": {}
+     },
+     {
+      "title": "Another",
+      "items": [],
+      "areas": {}
+     }
+    ]
+   },
+   "slide": 2,
+   "ink": {
+    "1": [
+     {
+      "id": "leaf",
+      "kind": "image",
+      "content": "class-files/class-1/2-4e5f6a7b.png",
+      "area": "slide",
+      "alt": "a leaf",
+      "pending": false,
+      "failed": false,
+      "marks": {}
+     },
+     {
+      "id": "root",
+      "kind": "image",
+      "content": "",
+      "area": "slide",
+      "alt": "a root",
+      "pending": false,
+      "failed": true,
+      "marks": {}
+     },
+     {
+      "id": "stem",
+      "kind": "image",
+      "content": "",
+      "area": "slide",
+      "alt": "a stem",
+      "pending": true,
+      "failed": false,
+      "marks": {}
+     }
+    ]
+   },
+   "marks": {},
+   "pointer": {},
+   "sound": {
+    "src": null,
+    "plays": 0
+   },
+   "steps": {},
+   "seen": {
+    "1": 1,
+    "2": 1
+   },
+   "screen": {
+    "on": true,
+    "tabs": [
+     {
+      "title": "A page",
+      "url": "https://example.org/"
+     }
+    ],
+    "active": 0,
+    "failed": false
+   }
+  },
+  "floor": {
+   "mode": "hands",
+   "prompt": "",
+   "hands": [],
+   "speaker": null,
+   "paused": false
+  },
+  "polls": [
+   {
+    "id": "p1",
+    "question": "Which?",
+    "options": [
+     "This",
+     "That"
+    ],
+    "counts": [
+     2,
+     1
+    ],
+    "open": true
+   }
+  ],
+  "split": {
+   "how": "one",
+   "minutes": 4.0,
+   "groups": [
+    {
+     "id": "g1",
+     "title": "Again",
+     "about": "Explain pairing again",
+     "room": "class-1-g1-0a1b",
+     "ended": true
+    }
+   ],
+   "to": {
+    "ada": "g1",
+    "ada__2": "g1"
+   }
+  },
+  "asks": [
+   {
+    "id": "a2",
+    "identity": "bo",
+    "name": "Bo",
+    "title": "A word",
+    "why": "y"
+   }
+  ],
+  "group": {
+   "title": "Again",
+   "main": "class-0",
+   "back": true
+  }
+ }
+}

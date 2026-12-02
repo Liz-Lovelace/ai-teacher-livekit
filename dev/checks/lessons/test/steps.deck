@@ -1,0 +1,25 @@
+---
+id: steps
+title: Slides with steps
+---
+# Slides for checking steps (tests, and /slides/test/steps in development). They check
+# how slides work. They are not lesson content, or a style to copy.
+
+slide: The pull
+about: Before step 2, ask what the iron will do. Stop at step 3 and ask what happens next if the current stays on. Step 4 is the answer. If someone is lost, go back to step 2 and come forward again, or replay step 4.
+html: steps-pull.html
+part: slug: the iron slug, with the arrow under it
+sound: 2 test-quiet.wav
+step: A coil with current in it, and an iron slug at rest just outside. No arrow
+step: The slug is moving into the coil. An arrow shows the pull, towards the centre
+step: The slug is at the centre, moving to the right. The current is still on. No arrow
+step: The slug is past the centre and slowing. The arrow now points back to the centre
+
+slide: How long is it in the coil?
+about: Ask for each line before showing it. If someone does it another way, follow that on the board.
+step: The question
+> The coil is 5 cm long. The slug moves at 10 m/s.
+step: How to work it out
+$ (how) \text{time} = \frac{\text{distance}}{\text{speed}}
+step: The answer
+$ (sum) \frac{0.05}{10} = 0.005 \text{ s} = 5 \text{ ms}

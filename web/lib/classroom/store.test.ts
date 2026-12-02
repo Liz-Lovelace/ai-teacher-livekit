@@ -37,6 +37,34 @@ describe('ClassStore', () => {
     expect(s.lastSeq).toBe(6);
   });
 
+  it('distinguishes an old sound in the join snapshot from the next live cue', () => {
+    const s = new ClassStore();
+    s.receive(snap(0));
+    const stage = { ...s.state.stage, sound: { src: 'music/a.wav', plays: 3 } };
+    s.receive({ ...snap(5), stage });
+    expect(s.state.stage.sound.fromSnapshot).toBe(true);
+    s.receive({
+      type: 'events',
+      events: [{ seq: 6, t: 0, type: 'sound.play', src: 'music/a.wav' }],
+    });
+    expect(s.state.stage.sound).toEqual({ src: 'music/a.wav', plays: 4 });
+  });
+
+  it('counts on past an event that changes nothing, or that it does not know', () => {
+    // `noop` is sent to students in place of an event only staff may see. An event
+    // of a kind this browser has never heard of is one from a newer lecturer.
+    const s = new ClassStore();
+    s.receive(snap(4, ['a']));
+    const before = s.state;
+    const unknown = { seq: 6, t: 0, type: 'slides.something-new' } as unknown as ClassEvent;
+    s.receive({ type: 'events', events: [{ seq: 5, t: 0, type: 'noop' }, unknown] });
+    expect(s.lastSeq).toBe(6);
+    expect(s.hasGap()).toBe(false);
+    expect({ ...s.state }).toEqual({ ...before });
+    s.receive({ type: 'events', events: [write(7, 'b')] });
+    expect(ids(s)).toEqual(['a', 'b']);
+  });
+
   it('puts events that arrive out of order back in order', () => {
     const s = new ClassStore();
     s.receive(snap(0));

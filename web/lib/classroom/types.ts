@@ -102,6 +102,8 @@ export type SlideItem = {
   content: string;
   /** For a video. */
   video?: VideoSrc;
+  /** The step it appears at. Left out, it is there from the start. */
+  step?: number;
 };
 
 export type Slide = {
@@ -109,9 +111,20 @@ export type Slide = {
   items: SlideItem[];
   /** Empty areas the lecturer can write in: name to [x, y, w, h] as fractions of the slide. */
   areas: Record<string, [number, number, number, number]>;
+  /** How many steps it has, if more than one. */
+  steps?: number;
+  /** A designed slide: its file, as <folder>/<file>. It has no items. */
+  html?: string;
+  /** A designed slide: the names of its parts (`data-part` in its file). */
+  parts?: string[];
+  /** Step number to a sound file, played when the class reaches that step. */
+  sounds?: Record<string, string>;
 };
 
-export type Deck = { id: string; title: string; slides: Slide[] };
+/** A sound file from lesson prep, and how many sounds have been started. */
+export type SoundState = { src: string | null; plays: number; fromSnapshot?: boolean };
+
+export type Deck = { id: string; title: string; slides: Slide[]; name?: string };
 
 /** A line the lecturer wrote on a slide. */
 export type InkLine = BoardLine & { area: string };
@@ -125,6 +138,14 @@ export type StageState = {
   slide: number;
   ink: Record<string, InkLine[]>;
   marks: Record<string, Record<string, MarkStyle>>;
+  /** The named item, area or part of a slide the lecturer is pointing at. */
+  pointer: Record<string, string>;
+  sound: SoundState;
+  /** Per slide: the step it is at (1 if it is not here), and how many times the change
+   *  to a step has been shown again. */
+  steps: Record<string, { at: number; plays: number }>;
+  /** Per slide: the furthest step the class has been shown. */
+  seen: Record<string, number>;
   screen: ScreenState;
   video: VideoState;
 };
@@ -229,6 +250,7 @@ export type ClassEvent = { seq: number; t: number } & (
   | { type: 'stage.show'; rows: Pane[][] }
   | { type: 'slides.load'; deck: Deck }
   | { type: 'slides.go'; n: number }
+  | { type: 'slides.step'; at: number; replay?: boolean }
   | { type: 'slides.add'; slide: { title: string } }
   | { type: 'slides.erase'; id: string }
   | {
@@ -247,6 +269,9 @@ export type ClassEvent = { seq: number; t: number } & (
   | { type: 'video.play'; position: number; quiet?: boolean }
   | { type: 'video.stop'; position: number }
   | { type: 'slides.mark'; style: MarkStyle | 'clear'; id?: string; part?: string; name?: string }
+  | { type: 'slides.point'; name: string }
+  | { type: 'sound.play'; src: string }
+  | { type: 'sound.stop' }
   | {
       type: 'screen.state';
       on: boolean;

@@ -63,6 +63,10 @@ class Writer:
         self._first_line_timeout = first_line_timeout
         self.use = Use()
 
+    @property
+    def model(self) -> Model:
+        return self._model
+
     async def lines(self, system: str, messages: Messages) -> AsyncIterator[str]:
         """The writer's next lines, each given as soon as it is complete.
 

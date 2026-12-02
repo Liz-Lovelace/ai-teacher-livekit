@@ -32,7 +32,6 @@ so `room/pictures.py` uses either the same way.
 from __future__ import annotations
 
 import asyncio
-import base64
 import logging
 import os
 import re
@@ -40,7 +39,7 @@ import time
 from typing import Any
 from xml.etree import ElementTree
 
-from .providers import AnthropicModel, Model, ModelError
+from .providers import Model, ModelError, picture_part
 
 logger = logging.getLogger("lecturer.drawing")
 
@@ -261,17 +260,10 @@ class DrawingModel:
             look = os.environ.get("CH_DRAWING_LOOK", "1").strip().lower() not in ("0", "off", "no")
         self._look = look
         self.name = model.name
-        self.rounds = 0  # corrections made, over the class: for the log
 
     def _picture(self, png: bytes) -> dict[str, Any]:
         """A picture in a message, as this model's service takes it."""
-        data = base64.b64encode(png).decode()
-        if isinstance(self._model, AnthropicModel):
-            return {
-                "type": "image",
-                "source": {"type": "base64", "media_type": "image/png", "data": data},
-            }
-        return {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{data}"}}
+        return picture_part(self._model, png)
 
     async def make(self, description: str, *, timeout: float = 90.0) -> tuple[bytes, str]:
         """A diagram for the description: the file's bytes, and its ending."""
@@ -309,8 +301,6 @@ class DrawingModel:
                 messages.append({"role": "user", "content": TOLD.format(found=f"- {e}")})
                 continue
             best = svg
-            if round_no:
-                self.rounds += 1
             found = problems(svg)
             picture = render(svg) if self._look else None
             if picture is not None:

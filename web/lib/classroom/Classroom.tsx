@@ -21,6 +21,7 @@ import { useChat } from './useChat';
 import { useClass } from './useClass';
 import { REACTIONS, useReactions } from './useReactions';
 import { save, useSaved } from './useSaved';
+import { SoundPlayer } from './SoundPlayer';
 import { SoundContext } from './VideoView';
 import { SITE_NAME } from '../site';
 
@@ -131,6 +132,7 @@ export function Classroom({
     save(VOLUME_KEY, String(value));
   };
   const sound = useSoundInOneTab(room.name);
+  const chatShown = chatOpen && !lookingBack;
   // Chat is followed here, not in the panel, so closing the panel loses nothing.
   const chat = useChat(room);
   const reactions = useReactions(room);
@@ -207,11 +209,15 @@ export function Classroom({
           ) : null}
           <button
             className="ch-button"
-            aria-pressed={chatOpen}
-            onClick={() => setChatOpen(!chatOpen)}
+            aria-pressed={chatShown}
+            onClick={() => {
+              // Looking back is in the chat's place: this goes back to the chat.
+              setLookingBack(false);
+              setChatOpen(!chatShown);
+            }}
           >
-            {/* A poll is in the chat: say so when the chat is closed. */}
-            {!chatOpen && cls.polls.some((p) => p.open) ? 'Chat: a poll is open' : 'Chat'}
+            {/* A poll is in the chat: say so when the chat is not showing. */}
+            {!chatShown && cls.polls.some((p) => p.open) ? 'Chat: a poll is open' : 'Chat'}
           </button>
           <button className="ch-button" onClick={onLeave}>
             Leave
@@ -234,6 +240,7 @@ export function Classroom({
                 one playing the class's sound. */}
             <SoundContext.Provider value={sound.here ? volume / 100 : 0}>
               <StageView board={cls.board} stage={cls.stage} />
+              <SoundPlayer sound={cls.stage.sound} />
             </SoundContext.Provider>
             {!onRestart ? null : over ? (
               <button className="ch-button ch-restart" onClick={onRestart}>
@@ -264,10 +271,19 @@ export function Classroom({
           </footer>
         </div>
         {lookingBack ? (
-          <LookBack board={cls.board} said={cls.said} onClose={() => setLookingBack(false)} />
+          <LookBack
+            board={cls.board}
+            stage={cls.stage}
+            said={cls.said}
+            onClose={() => setLookingBack(false)}
+          />
         ) : null}
-        <Speakers floor={cls.floor} />
-        {chatOpen ? <ChatPanel room={room} chat={chat} polls={cls.polls} /> : null}
+        {/* Looking back takes the place of these, not more of the class. They are only
+            hidden, so that a message half typed is still there after. */}
+        <div className="ch-side" hidden={lookingBack}>
+          <Speakers floor={cls.floor} />
+          {chatOpen ? <ChatPanel room={room} chat={chat} polls={cls.polls} /> : null}
+        </div>
       </div>
 
       {calculating && cls.plan.calculator ? (

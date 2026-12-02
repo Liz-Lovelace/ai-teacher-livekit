@@ -309,10 +309,6 @@ class VoiceDecider:
             self._may_speak.set()
             self._hold_changed.set()
 
-    @property
-    def held(self) -> bool:
-        return not self._may_speak.is_set()
-
     def held_for(self, reason: str) -> bool:
         return reason in self._holds
 
@@ -396,10 +392,21 @@ class VoiceDecider:
                 except Exception as e:  # for example a deck that does not exist
                     logger.warning("skipped %s: %s", step.verb, e)
                     self._events.note("step_failed", verb=step.verb, error=str(e))
+                    if isinstance(e, ValueError):  # said in words the teacher can use
+                        self._tell("step.failed", Utterance(), verb=step.verb, why=str(e))
                     continue
             else:
                 try:
                     out.extend(board_events(step, sentence_ms, self.folder))
+                    if (
+                        step.verb == "point"
+                        and not step.id
+                        and (scratch or self._events.stage).pointer
+                    ):
+                        clear_pointer = {"type": "slides.point", "name": ""}
+                        out.append(clear_pointer)
+                        if scratch is not None:
+                            scratch.apply(clear_pointer)
                 except ValueError as e:
                     logger.warning("skipped %s: %s", step.verb, e)
                     self._events.note("step_failed", verb=step.verb, error=str(e))
@@ -602,7 +609,7 @@ class VoiceDecider:
         loop = asyncio.get_running_loop()
         while left > 0.05 and not ended.is_set():
             await self._may_speak.wait()
-            if self.groups is not None and not self.groups.open_now and text == IN_GROUPS:
+            if groups and self.groups is not None and not self.groups.open_now:
                 break  # the groups have all ended
             pause: dict[str, Any] = {"type": "pause", "seconds": round(left, 1), "text": text}
             if watching:

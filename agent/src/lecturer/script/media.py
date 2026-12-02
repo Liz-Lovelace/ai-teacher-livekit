@@ -1,9 +1,10 @@
-"""Pictures and videos, as a script or a deck names them.
+"""Pictures, videos and sounds, as a script or a deck names them.
 
 A picture or a video is either a file from lesson prep or, for a video, an address on
 a site whose player can be put in the class page:
 
     diagram.jpg                            a file in the lesson's own folder
+    bells.mp3                              a sound: a file, never an address
     other-course/diagram.jpg               a file in another course's folder
     https://www.youtube.com/watch?v=...    a YouTube video
     https://www.twitch.tv/videos/...       a Twitch video, clip or channel
@@ -23,6 +24,8 @@ from urllib.parse import parse_qs, urlparse
 _FILE = r"(?:(?P<folder>[a-z0-9-]+)/)?(?P<file>\w[\w.-]*\.(?i:{ext}))"
 _PICTURE = re.compile(_FILE.format(ext="svg|png|jpg|jpeg|webp|gif"), re.ASCII)
 _VIDEO = re.compile(_FILE.format(ext="mp4|webm|m4v|mov"), re.ASCII)
+_SLIDE = re.compile(_FILE.format(ext="html"), re.ASCII)
+_SOUND = re.compile(_FILE.format(ext="mp3|m4a|ogg|oga|opus|wav"), re.ASCII)
 _YOUTUBE_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _TWITCH_NAME = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 # In a chat message: something that might be a video's address.
@@ -52,6 +55,22 @@ class VideoRef:
 def picture_file(text: str, folder: str = "") -> str | None:
     """`<folder>/<file>` for a picture named in a script, or None if it is not one."""
     m = _PICTURE.fullmatch(text.strip())
+    if not m or not (m["folder"] or folder):
+        return None
+    return f"{m['folder'] or folder}/{m['file']}"
+
+
+def slide_file(text: str, folder: str = "") -> str | None:
+    """`<folder>/<file>` for a designed slide (an .html file), or None if it is not one."""
+    m = _SLIDE.fullmatch(text.strip())
+    if not m or not (m["folder"] or folder):
+        return None
+    return f"{m['folder'] or folder}/{m['file']}"
+
+
+def sound_file(text: str, folder: str = "") -> str | None:
+    """`<folder>/<file>` for a sound file (.mp3, .m4a, .ogg, .opus, .wav), or None."""
+    m = _SOUND.fullmatch(text.strip())
     if not m or not (m["folder"] or folder):
         return None
     return f"{m['folder'] or folder}/{m['file']}"

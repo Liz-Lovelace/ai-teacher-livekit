@@ -1,0 +1,51 @@
+<style>
+  body { display: flex; flex-direction: column; padding: 5vmin; gap: 2vmin; }
+  .words { position: relative; flex: none; height: 5.2em; font-size: clamp(22px, 2.9vw, 40px); }
+  .words p { position: absolute; inset: 0; margin: 0; line-height: 1.3; font-weight: 600; }
+  svg { flex: 1; min-height: 0; width: 100%; }
+  text { font-size: 30px; fill: #17191e; text-anchor: middle; }
+  .wire { fill: #c98348; stroke: #7d4a20; stroke-width: 2; }
+  .tube { stroke: #8b93a1; stroke-width: 4; }
+  .centre { stroke: #5e6573; stroke-width: 3; stroke-dasharray: 9 8; }
+  .iron { fill: #59616e; }
+  .arrow { fill: #2456b8; opacity: 0; transform: scaleX(1); }
+
+  /* Where the slug is at each step, and which way it is pulled. */
+  .slug { transform: translateX(250px); transition: transform 1.6s ease-in; }
+  .arrow { transition: transform 1.6s ease-in-out, opacity 0.4s; }
+  .from-2 .slug { transform: translateX(415px); }
+  .from-2 .arrow { opacity: 1; }
+  .from-3 .slug { transform: translateX(500px); transition-timing-function: linear; }
+  .from-3 .arrow { transform: scaleX(0); }
+  .from-4 .slug { transform: translateX(590px); transition-timing-function: ease-out; }
+  .from-4 .arrow { transform: scaleX(-1); }
+</style>
+<div class="words">
+  <p data-until="1">There is a current in the coil. What will the iron do?</p>
+  <p data-from="2" data-until="2">The iron is pulled towards the centre.</p>
+  <p data-from="3" data-until="3">
+    It reaches the centre, moving fast. The current stays on. What happens next?
+  </p>
+  <p data-from="4">Past the centre, the pull is backwards. The iron slows down.</p>
+</div>
+<svg viewBox="150 40 700 370" role="img" aria-label="A coil around a tube, and an iron slug">
+  <g class="wire" data-part="coil">
+    <circle cx="395" cy="130" r="14" /><circle cx="430" cy="130" r="14" />
+    <circle cx="465" cy="130" r="14" /><circle cx="500" cy="130" r="14" />
+    <circle cx="535" cy="130" r="14" /><circle cx="570" cy="130" r="14" />
+    <circle cx="605" cy="130" r="14" />
+    <circle cx="395" cy="270" r="14" /><circle cx="430" cy="270" r="14" />
+    <circle cx="465" cy="270" r="14" /><circle cx="500" cy="270" r="14" />
+    <circle cx="535" cy="270" r="14" /><circle cx="570" cy="270" r="14" />
+    <circle cx="605" cy="270" r="14" />
+  </g>
+  <path class="tube" d="M170 155H830M170 245H830" />
+  <path class="centre" d="M500 100V300" />
+  <text x="500" y="85">centre of the coil</text>
+  <g class="slug" data-part="slug">
+    <rect class="iron" x="-40" y="172" width="80" height="56" rx="6" />
+    <path class="arrow" d="M-45 331H20V318L50 338L20 358V345H-45Z" />
+    <text data-from="2" data-until="2" x="0" y="395">pull</text>
+    <text data-from="4" x="0" y="395">pull</text>
+  </g>
+</svg>

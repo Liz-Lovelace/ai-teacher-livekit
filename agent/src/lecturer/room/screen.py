@@ -135,7 +135,7 @@ class Tab:
 
 
 async def start_chrome(
-    chrome: str, flags: list[str], commands: int, replies: int
+    chrome: str, flags: list[str], commands: int, replies: int, *, capture_errors: bool = True
 ) -> asyncio.subprocess.Process:
     """Start Chrome, reading commands from one pipe and writing replies to another."""
     if sys.platform == "win32":
@@ -151,7 +151,7 @@ async def start_chrome(
             f"--remote-debugging-io-pipes={handles[0]},{handles[1]}",
             *flags,
             stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE if capture_errors else asyncio.subprocess.DEVNULL,
             startupinfo=subprocess.STARTUPINFO(lpAttributeList={"handle_list": handles}),
         )
     # Chrome reads commands on its descriptor 3 and writes replies on 4. A small
@@ -164,7 +164,7 @@ async def start_chrome(
         "--remote-debugging-pipe",
         *flags,
         stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE if capture_errors else asyncio.subprocess.DEVNULL,
         pass_fds=(commands, replies),
     )
 
@@ -221,7 +221,6 @@ class ScreenShare:
         self._change_due = False
         self._errors: list[str] = []  # the last few lines Chrome printed
         self._death: asyncio.Task[None] | None = None
-        self.frames_sent = 0
         self._showing = False  # True once a tab's picture is being sent
 
     @property
@@ -652,5 +651,4 @@ class ScreenShare:
                 self._frame = self._decode(jpeg) or self._frame
             if self._frame is not None and self._showing:
                 self._source.capture_frame(self._frame)
-                self.frames_sent += 1
             await asyncio.sleep(1 / FPS)

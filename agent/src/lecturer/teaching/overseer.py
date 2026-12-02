@@ -24,6 +24,10 @@ from ..room.groups import Groups
 
 logger = logging.getLogger("lecturer.overseer")
 
+# A group with no students yet is not shown as one with none until it has been open
+# this long: its students are on their way, or still choosing.
+ARRIVING_MINUTES = 1.5
+
 SYSTEM = """\
 A live online class has split into groups. Each group has its own lecturer and a human
 helper. You are keeping an eye on the groups from outside. You are shown, for each
@@ -76,7 +80,13 @@ class Overseer:
 
     async def look(self) -> list[str]:
         """Look at the groups once. The titles of the groups it ended."""
-        reports = [r for r in self._groups.reports() if not r["private"] and not r["ended"]]
+        reports = [
+            r
+            for r in self._groups.reports()
+            if not r["private"]
+            and not r["ended"]
+            and not (r.get("students") == 0 and r["minutes_open"] < ARRIVING_MINUTES)
+        ]
         if not reports:
             return []
         try:

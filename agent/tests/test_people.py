@@ -10,9 +10,12 @@ import pytest
 from fakes import PretendPerson, PretendRoom, PretendVoice
 from livekit import rtc
 
+from lecturer.room import people
 from lecturer.room.events import ClassEvents
-from lecturer.room.floor import Floor, person_of
+from lecturer.room.floor import Floor
+from lecturer.room.people import KEEPER, person_of
 from lecturer.room.polls import Polls
+from lecturer.room.react import Reactions
 from lecturer.speech.decider import VoiceDecider
 
 # Ada in two tabs: her own identity, and a second tab that says it is hers.
@@ -29,6 +32,63 @@ def test_a_second_tab_is_the_same_person() -> None:
     assert person_of(ADA) == person_of(ADA_TOO) == "ada__x1"
     assert person_of(BO) == "bo__x2"
     assert person_of(None, "someone") == "someone"
+
+
+def test_who_is_here_as_tabs_and_as_people() -> None:
+    hana = PretendPerson("hana__h1", role="helper", name="Hana")
+    hana_too = PretendPerson("hana__h1__9zz", role="helper", name="Hana", person="hana__h1")
+    other_lecturer = PretendPerson("agent-x", kind=rtc.ParticipantKind.PARTICIPANT_KIND_AGENT)
+    room = PretendRoom(ADA, ADA_TOO, BO, hana, hana_too, other_lecturer, PretendPerson(KEEPER))
+    # Tabs are connections: what a microphone's permission or a move to a group is for.
+    assert [p.identity for p in people.student_tabs(room)] == [  # type: ignore[arg-type]
+        "ada__x1",
+        "ada__x1__tq7k2",
+        "bo__x2",
+    ]
+    assert len(people.staff_tabs(room)) == 2 and len(people.tabs(room)) == 5  # type: ignore[arg-type]
+    # People are who they belong to. A lecturer, and the hidden connection that keeps
+    # a split class's room open, are nobody.
+    assert people.students(room) == {"ada__x1", "bo__x2"}  # type: ignore[arg-type]
+    assert people.staff(room) == {"hana__h1"}  # type: ignore[arg-type]
+    assert people.people(room) == {"ada__x1", "bo__x2", "hana__h1"}  # type: ignore[arg-type]
+    # A room with only a helper in it has someone in it, and no students.
+    alone = PretendRoom(hana)
+    assert people.people(alone) and not people.students(alone)  # type: ignore[arg-type]
+
+
+async def test_done_is_a_persons_and_closing_one_tab_does_not_take_it_back() -> None:
+    room = PretendRoom(ADA, ADA_TOO, BO)
+    ended: list[bool] = []
+    decider = SimpleNamespace(end_pause=lambda: ended.append(True))
+    events = SimpleNamespace(note=lambda *_, **__: None)
+    reactions = Reactions(room, events, decider)  # type: ignore[arg-type]
+
+    class Pressed:
+        """A reaction as it arrives: its text, in one piece."""
+
+        def __init__(self, text: str) -> None:
+            self.text = [text]
+
+        def __aiter__(self) -> Pressed:
+            return self
+
+        async def __anext__(self) -> str:
+            if not self.text:
+                raise StopAsyncIteration
+            return self.text.pop()
+
+    await reactions._read(Pressed("done"), "ada__x1")  # type: ignore[arg-type]
+    assert reactions._done == {"ada__x1"} and not ended
+    # Ada closes the tab she pressed it in. She is still here, and still done.
+    del room.remote_participants["ada__x1"]
+    reactions._on_left(ADA)  # type: ignore[arg-type]
+    assert reactions._done == {"ada__x1"}
+    await reactions._read(Pressed("done"), "bo__x2")  # type: ignore[arg-type]
+    assert ended == [True]  # every student has: the pause ends
+    # When her last tab goes, so does her done.
+    del room.remote_participants["ada__x1__tq7k2"]
+    reactions._on_left(ADA_TOO)  # type: ignore[arg-type]
+    assert reactions._done == {"bo__x2"}
 
 
 async def test_one_vote_for_each_person() -> None:

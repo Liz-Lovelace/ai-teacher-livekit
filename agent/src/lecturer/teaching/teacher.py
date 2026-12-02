@@ -49,6 +49,7 @@ import json
 import logging
 import os
 import re
+import time
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -57,12 +58,17 @@ from typing import Any
 
 from ..models import decisions as ask
 from ..models.decisions import Decisions
+from ..models.providers import picture_part
 from ..models.search import Search, shown
 from ..models.writer_planner import ModelError, Plan, Planner, Writer
+from ..room.board import describe_line
 from ..room.events import ClassEvents
 from ..room.floor import spoken_name
+from ..script.deck import slide_guide
 from ..script.lesson import Part, Prep
 from ..script.media import VideoRef, video_ref, videos_in
+from ..script.slide_pictures import Pictures
+from ..script.slide_pictures import make as make_slide_pictures
 from ..script.steps import Step, StepError, StepParser
 from ..speech.decider import Utterance, VoiceDecider, utterances_from_steps
 from .links import describe_video
@@ -150,7 +156,7 @@ def speech_seconds(text: str) -> float:
 
 @dataclass
 class ChatLine:
-    who: str  # identity
+    who: str  # the person (`room/people.py`), not one tab of theirs
     handle: str  # what the writer is shown instead of a name: s1, s2 ...
     text: str
     at: float
@@ -236,7 +242,7 @@ class Teacher:
         self._students = students
         self._length = (minutes or prep.segment.minutes or 20) * 60
         self._scale = time_scale
-        self._deck_name = next((st.text for st in prep.segment.steps if st.verb == "slides"), "")
+        self._deck_name = prep.deck_name
         self._folder = decider.folder or prep.segment.course
         self._look_up = look_up
         # The videos from the web that may be shown: the ones in the lesson prep, and
@@ -252,7 +258,8 @@ class Teacher:
             f"Time slot: {self._length / 60:g} minutes.\n\n"
             f"## Teaching notes\n\n{prep.notes or '(none)'}\n\n"
             f"## The script\n\n{self._script_shown(prep)}\n\n"
-            f"## The slide deck\n\n{prep.deck or '(none)'}\n"
+            f"## The slide deck{f' ({prep.deck_name})' if prep.deck else ''}\n\n"
+            f"{prep.deck or '(none)'}\n"
         )
         # A lecturer teaching a group that split from a class is told what it is for.
         self._group = bool(brief)
@@ -266,6 +273,14 @@ class Teacher:
         self._plan_system = prompt("planner.md") + "\n\n" + lesson
 
         self._messages: list[dict[str, Any]] = []  # the conversation with the writer
+        # The writer is shown a picture of a designed slide when what it shows has
+        # changed: the last one it was shown (deck, slide, step). CH_WRITER_SEES=off for
+        # a writer model that cannot read pictures.
+        self._shown_pictures: tuple[tuple[str, int, int], ...] = ()
+        self._picture_deck = ""
+        self._deck_pictures: Pictures | None = None
+        self._picture_retry = 0.0
+        self._sees = os.environ.get("CH_WRITER_SEES", "").strip().lower() not in ("off", "0", "no")
         self._parser = StepParser(strict=False)
         self._buffer: list[Step] = []  # steps read and not yet given to the voice
         self._buffer_snapshot = copy.deepcopy(self._parser)
@@ -289,7 +304,7 @@ class Teacher:
         self._transcript: list[str] = []  # the same, with waits, for the planner
         self._chat: list[ChatLine] = []  # not yet shown to the writer
         self._reactions: list[tuple[str, str]] = []  # (kind, who) not yet shown
-        self._handles: dict[str, str] = {}  # identity -> label: s1, s2 ...
+        self._handles: dict[str, str] = {}  # person -> label: s1, s2 ...
         self._name_of = name_of
         self._asks: dict[str, int] = {}  # handle -> messages meant for the teacher
         self._wait: Wait | None = None  # the wait in progress
@@ -366,13 +381,14 @@ class Teacher:
             return INVITED
         return utt.text
 
-    def _handle(self, identity: str) -> str:
+    def _handle(self, who: str) -> str:
         """A student as the models are shown them: a label, s1, and with names on,
-        their name too: "Ada (s1)"."""
-        if identity not in self._handles:
-            self._handles[identity] = f"s{len(self._handles) + 1}"
-        label = self._handles[identity]
-        name = spoken_name(self._name_of(identity)) if self._name_of else ""
+        their name too: "Ada (s1)". `who`, here and in everything the class does
+        below, is a person (`room/people.py`): someone in two tabs is one student."""
+        if who not in self._handles:
+            self._handles[who] = f"s{len(self._handles) + 1}"
+        label = self._handles[who]
+        name = spoken_name(self._name_of(who)) if self._name_of else ""
         return f"{name} ({label})" if name else label
 
     def _spawn(self, coro: Any) -> None:
@@ -382,27 +398,27 @@ class Teacher:
 
     # -- what the class does -----------------------------------------------------------
 
-    def on_chat(self, identity: str, text: str) -> None:
+    def on_chat(self, who: str, text: str) -> None:
         """A student typed in the chat."""
         # One line: what a student types is shown to the models inside quotes.
         text = " ".join(text.split())
-        line = ChatLine(identity, self._handle(identity), text, self._now())
+        line = ChatLine(who, self._handle(who), text, self._now())
         self._chat.append(line)
         self._trace("chat", who=line.handle, text=text)
         self._spawn(self._sort(line))
 
-    def on_speech(self, identity: str, text: str, *, staff: bool = False) -> None:
+    def on_speech(self, who: str, text: str, *, staff: bool = False) -> None:
         """Someone said something aloud, and it was written down (`speech/hearing.py`)."""
         text = " ".join(text.split())
-        handle = "a helper" if staff else self._handle(identity)
-        line = ChatLine(identity, handle, text, self._now(), spoken=True)
+        handle = "a helper" if staff else self._handle(who)
+        line = ChatLine(who, handle, text, self._now(), spoken=True)
         self._chat.append(line)
         self._trace("speech", who=handle, text=text)
         self._spawn(self._sort(line))
 
-    def on_floor_turn(self, identity: str, spoke: bool, *, can_hear: bool) -> None:
+    def on_floor_turn(self, who: str, spoke: bool, *, can_hear: bool) -> None:
         """A student's turn with the floor (a raised hand) has ended."""
-        handle = self._handle(identity)
+        handle = self._handle(who)
         if not spoke:
             self._told.append(
                 f"{handle} raised a hand and was given the floor, but nothing was heard from "
@@ -421,16 +437,16 @@ class Teacher:
             self._asked = "respond"
         self._wake.set()
 
-    def on_reaction(self, identity: str, kind: str) -> None:
+    def on_reaction(self, who: str, kind: str) -> None:
         """A student pressed thumbs up, thumbs down or done."""
-        self._trace("reaction", who=self._handle(identity), reaction=kind)
+        self._trace("reaction", who=self._handle(who), reaction=kind)
         if kind == "done":
             if self._wait is not None:
-                self._wait.done.add(identity)
-                self._wait.since.add(identity)
+                self._wait.done.add(who)
+                self._wait.since.add(who)
                 self._check_all_in(self._wait)
         else:
-            self._reactions.append((kind, identity))
+            self._reactions.append((kind, who))
 
     async def _sort(self, line: ChatLine) -> None:
         """Ask the decision model what a chat message is, and act on the answer."""
@@ -576,6 +592,8 @@ class Teacher:
         wait = utt.tag.wait if isinstance(utt.tag, Written) else None
         if what == "split.failed":
             self._told.append(f"The split was not done: {info['why']}. The class is together.")
+        elif what == "step.failed":
+            self._told.append(f"A `{info['verb']}` step was not done: {info['why']}.")
         elif what == "start":
             self._speaking = self._shown(utt)
         elif what == "heard":
@@ -736,10 +754,31 @@ class Teacher:
         heard, self._heard = self._heard, []
         self._carry = wait_over or self._wait
 
+        shown_before = self._shown_pictures
+        pictures = self._new_pictures()  # first: the update says whether it was shown
         update = self._update(reason, dropped, wait_over, chat, reactions, heard)
         for line in chat:
             line.shown = True
-        self._messages.append({"role": "user", "content": update})
+        content: Any = update
+        old_images = []
+        if self._shown_pictures != shown_before:
+            # The conversation keeps each written update. Only pictures of the
+            # currently visible steps need to remain in the model's context.
+            for msg in self._messages:
+                if isinstance(msg["content"], list):
+                    old_images.append((msg, msg["content"]))
+                    msg["content"] = msg["content"][-1]["text"]
+        if pictures:
+            content = []
+            for n, at, png in pictures:
+                content.extend(
+                    [
+                        {"type": "text", "text": f"Slide {n}, step {at}:"},
+                        picture_part(getattr(self._writer, "model", None), png),
+                    ]
+                )
+            content.append({"type": "text", "text": update})
+        self._messages.append({"role": "user", "content": content})
         self._trace("asked", reason=reason, update=update)
         began = self._now()
         got: list[str] = []
@@ -772,6 +811,9 @@ class Teacher:
             elif failed:
                 # It never saw this update. Put back what it would have been told.
                 self._messages.pop()
+                self._shown_pictures = shown_before
+                for msg, original in old_images:
+                    msg["content"] = original
                 self._chat = chat + self._chat
                 self._reactions = reactions + self._reactions
                 self._heard = heard + self._heard
@@ -813,8 +855,12 @@ class Teacher:
 
     # -- reading what the writer writes ------------------------------------------------
 
-    def _read(self, line: str) -> bool:
-        """Take one line from the writer. True if its turn must end here."""
+    def _read(self, line: str, *, whole: bool = False) -> bool:
+        """Take one line from the writer. True if its turn must end here.
+
+        `whole`: the line is from the script, which is read a part at a time, to its
+        end. A writer's turn is kept short (`MAX_SAYS`) so the class is quick to
+        change course; a part of the script is as long as it was written."""
         verb, colon, rest = line.partition(":")
         if not colon:
             self._trace("bad line", line=line)
@@ -850,7 +896,7 @@ class Teacher:
             self._ended = True
             return True
         else:
-            return self._read_step(word, line)
+            return self._read_step(word, line, whole)
         return False
 
     def _look(self, question: str) -> None:
@@ -904,7 +950,7 @@ class Teacher:
     def _shared(line: ChatLine) -> str:
         return f" [they shared {line.video}]" if line.video else ""
 
-    def _read_step(self, word: str, line: str) -> bool:
+    def _read_step(self, word: str, line: str, whole: bool = False) -> bool:
         groups = self._decider.groups
         if (
             word == "regroup"
@@ -948,7 +994,7 @@ class Teacher:
                 return False
         if word in STARTERS:
             self._flush()
-            if self._full:
+            if self._full and not whole:
                 return True
         if word == "say" and HANDLE.search(line):
             # The labels students are shown by are never said aloud.
@@ -974,7 +1020,7 @@ class Teacher:
             self._carry = None  # a new question, not more time on the old one
         self._buffer.append(step)
         if step.verb == "split" and step.style == "one":
-            # The writer names a student by handle. The rest of the code knows identities.
+            # The writer names a student by handle. The rest of the code knows people.
             # By the label, however the writer wrote the rest ("s3", "Ada (s3)").
             label = HANDLE.search(step.text)
             who = next((i for i, h in self._handles.items() if label and h == label.group(0)), "")
@@ -988,7 +1034,7 @@ class Teacher:
             # A wait: the turn ends, and the writer is asked again when it is over.
             self._flush()
             return True
-        if step.verb == "say":
+        if step.verb == "say" and not whole:
             self._says += 1
             if self._says >= MAX_SAYS:
                 # Long enough. Its board steps may follow, so the turn ends at the
@@ -1087,8 +1133,11 @@ class Teacher:
         self._messages.append({"role": "user", "content": told})
         self._messages.append({"role": "assistant", "content": "\n".join(part.lines)})
         self._at = part.id
+        # The whole part, however long: the limit on a writer's turn is not for this,
+        # and what was left of the turn that failed is not counted against it.
+        self._says, self._full = 0, False
         for line in part.lines:
-            self._read(line)
+            self._read(line, whole=True)
         self._flush()
 
     # -- what the writer is shown ------------------------------------------------------
@@ -1126,22 +1175,120 @@ class Teacher:
             bits.append(f'Poll "{wait.poll["question"]}": {counts}. {voted} of {n} voted.')
         return " ".join(bits)
 
+    def _pictures(self) -> Pictures | None:
+        """The pictures of the deck loaded, once they are made (`slide_pictures.py`)."""
+        name = (self._events.stage.deck or {}).get("name")
+        if not name or not self._sees:
+            return None
+        if self._picture_deck != name:
+            self._picture_deck = name
+            self._deck_pictures = None
+            self._picture_retry = 0.0
+        if self._deck_pictures is None and time.monotonic() >= self._picture_retry:
+            self._picture_retry = float("inf")
+            self._spawn(self._prepare_pictures(name))
+        return self._deck_pictures
+
+    async def _prepare_pictures(self, name: str) -> None:
+        try:
+            pictures = await make_slide_pictures(name)
+        except Exception as e:
+            logger.warning("no pictures of the slides: %s", e)
+            if name == self._picture_deck:
+                self._picture_retry = time.monotonic() + 60
+        else:
+            if name == self._picture_deck:
+                self._deck_pictures = pictures
+
+    def _new_pictures(self) -> list[tuple[int, int, bytes]]:
+        """Shown steps in pane order, including panes pinned to a different slide."""
+        stage = self._events.stage
+        deck = stage.deck or {}
+        keys = tuple(
+            (deck.get("name", ""), n, stage.step_at(n))
+            for n in stage.visible_slides()
+            if "html" in deck["slides"][n - 1]
+        )
+        if keys == self._shown_pictures:
+            return []
+        pictures = self._pictures() if keys else None
+        shown = []
+        for _, n, at in keys:
+            if pictures and (png := pictures.picture(n, at)):
+                shown.append((n, at, png))
+        self._shown_pictures = tuple((deck.get("name", ""), n, at) for n, at, _ in shown)
+        return shown
+
+    def _designed_text(self, n: int, at: int) -> list[str]:
+        """What the writer is told of a designed slide: the words on it at this step,
+        and the parts it can mark, point at and write beside."""
+        stage = self._events.stage
+        assert stage.deck
+        slide = stage.deck["slides"][n - 1]
+        pictures = self._pictures()
+        seen = pictures.seen(n, at) if pictures else None
+        out = []
+        if seen and seen["words"]:
+            words = " | ".join(seen["words"])
+            out.append(f"Words on it now: {words[:1500]}.")
+        parts = slide.get("parts", [])
+        if parts:
+            notes = slide_guide(stage.deck, n).get("parts", {})
+            listed = []
+            for name in parts:
+                about = f" ({notes[name]})" if name in notes else ""
+                hidden = " [not on it at this step]" if seen and name not in seen["parts"] else ""
+                listed.append(f"{name}{about}{hidden}")
+            out.append(
+                f"Its parts (mark, point at, or write beside with @name): {'; '.join(listed)}."
+            )
+        if slide["areas"]:
+            out.append(f"Its areas to write in: {', '.join(slide['areas'])}.")
+        if (
+            pictures is not None
+            and seen is not None
+            and (stage.deck.get("name", ""), n, at) in self._shown_pictures
+        ):
+            out.append("You have been shown a picture of it at this step.")
+        return out
+
     def _stage_text(self) -> str:
         stage, board = self._events.stage, self._events.board
         rows = " / ".join(" | ".join(p["source"] for p in row) for row in stage.rows)
         out = [f"On the stage: {rows}."]
         if stage.deck:
             slides = stage.deck["slides"]
-            title = slides[stage.slide - 1]["title"] if 0 < stage.slide <= len(slides) else ""
-            showing = "showing" if "slides" in rows else "loaded but not on the stage"
-            out.append(f'Slides {showing}: slide {stage.slide} of {len(slides)}, "{title}".')
-            written = stage.ink.get(stage.slide, [])
-            if written:
-                listed = "; ".join(
-                    f"{ln['id']} @{ln['area']} ({ln['kind']}): {ln['content'] or ln.get('alt', '')}"
-                    for ln in written
-                )
-                out.append(f"You have written on this slide: {listed}.")
+            visible = stage.visible_slides()
+            if visible and visible != [stage.slide]:
+                out.append(f"Slide commands target slide {stage.slide}.")
+            for n in dict.fromkeys([stage.slide, *visible]):
+                title = slides[n - 1]["title"] if 0 < n <= len(slides) else ""
+                showing = "showing" if n in visible else "loaded but not on the stage"
+                out.append(f'Slides {showing}: slide {n} of {len(slides)}, "{title}".')
+                count, at = stage.step_count(n), stage.step_at(n)
+                if count > 1:
+                    steps = slide_guide(stage.deck, n)["steps"]
+                    out.append(f"It is at step {at} of {count}.")
+                    if len(steps) == count:
+                        out.append(f'This step: "{steps[at - 1]}".')
+                        if at < count:
+                            out.append(f'Not shown yet, next: "{steps[at]}".')
+                if "html" in slides[n - 1]:
+                    out.extend(self._designed_text(n, at))
+                marks = stage.marks.get(n, {})
+                if marks:
+                    out.append(
+                        "Marked: " + ", ".join(f"slide.{k} ({v})" for k, v in marks.items()) + "."
+                    )
+                if pointer := stage.pointer.get(n):
+                    out.append(f"The pointer is at slide.{pointer}.")
+                written = stage.ink.get(n, [])
+                if written:
+                    listed = "; ".join(
+                        f"{ln['id']} @{ln['area']} ({ln['kind']}): {describe_line(ln)}"
+                        for ln in written
+                    )
+                    out.append(f"You have written on this slide: {listed}.")
         elif self._deck_name:
             out.append(
                 f"No slides loaded yet: students see no slide until you write "

@@ -39,6 +39,10 @@ Providers:
     CH_PROVIDER_LOCAL_URL=http://localhost:11434/v1
     CH_QUESTIONS=local:<model>
 
+The writer is shown a picture of each step of a designed slide the class sees, drawn
+once in a headless Chrome (`script/slide_pictures.py`). CH_WRITER_SEES=off for a
+writer model that cannot read pictures: it is then told only the slide's words.
+
 CH_<JOB>_EXTRA is JSON laid over every request for that job, for anything a service
 has that is not general: CH_DECISIONS_EXTRA={"reasoning": {"enabled": false}}. A null
 takes a parameter out.
@@ -57,6 +61,7 @@ import logging
 import os
 from typing import Any
 
+from .models.decisions import Decisions, ModelDecisions
 from .models.drawing import DrawingModel
 from .models.images import DEFAULT_STYLE, ImageModel
 from .models.providers import AnthropicModel, CompatibleModel, Model
@@ -179,6 +184,12 @@ def drawing_model() -> DrawingModel | None:
     if model is None:
         return None
     return DrawingModel(model, style=os.environ.get("CH_DRAWING_STYLE", "").strip())
+
+
+def make_decisions() -> Decisions | None:
+    """The decision model this process is set up for, or None if there is none."""
+    model = model_for("decisions")
+    return ModelDecisions(model, most=limit("decisions")) if model is not None else None
 
 
 def model_for(job: str) -> Model | None:

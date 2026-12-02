@@ -53,6 +53,7 @@ has the file wins).
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -97,6 +98,7 @@ class Segment:
     source: str
     steps: list[Step]
     parts: list[Part] = field(default_factory=list)  # empty if the script has no part lines
+    slides: str = ""  # the deck its header names, as <course>/<deck>
     calculator: bool = False  # students are offered the calculator (`calculator: on`)
 
 
@@ -108,6 +110,7 @@ class Prep:
     script: str  # the script as written, part lines and comments included
     notes: str  # the teaching notes, or "" if there are none
     deck: str  # the slide deck as written, or ""
+    deck_name: str = ""  # what loads it, as <course>/<deck>
 
 
 def _minutes(text: str) -> float:
@@ -159,6 +162,9 @@ def parse_segment(text: str) -> Segment:
     calculator = head.get("calculator", "off")
     if calculator not in ("on", "off"):
         raise ValueError("calculator is on or off")
+    slides = head.get("slides", "")
+    if slides and not re.fullmatch(r"[a-z0-9-]+/[a-z0-9-]+", slides):
+        raise ValueError("the header's slides must be a deck, as <course>/<deck>")
     try:
         minutes = _minutes(head.get("minutes") or "0")  # 0 or blank: it does not say
     except ValueError:
@@ -193,6 +199,7 @@ def parse_segment(text: str) -> Segment:
         source=head.get("source", ""),
         steps=steps,
         parts=parts,
+        slides=slides,
         calculator=calculator == "on",
     )
 
@@ -260,12 +267,14 @@ def load_prep(name: str) -> Prep:
     script = script_file.read_text(encoding="utf-8-sig") if script_file.is_file() else ""
     segment = load_segment(name)
     notes = lesson_file(f"{name}.notes.md")
-    # The deck is whichever one the script loads first.
-    deck = next((s.text for s in segment.steps if s.verb == "slides"), "")
+    # The deck is whichever one the script loads first, or the one the header names
+    # (`slides: <course>/<deck>`), which is how a lesson with no script has one.
+    deck = next((s.text for s in segment.steps if s.verb == "slides"), "") or segment.slides
     deck_file = lesson_file(f"{deck}.deck") if deck else None
     return Prep(
         segment=segment,
         script=script,
         notes=_notes_shown(notes, script_file.is_file()),
         deck=deck_file.read_text(encoding="utf-8-sig") if deck_file and deck_file.exists() else "",
+        deck_name=deck,
     )

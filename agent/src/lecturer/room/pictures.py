@@ -49,7 +49,6 @@ class Pictures:
         self._left = most  # pictures this class may still make. None is no limit
         self._count = 0
         self._tasks: set[asyncio.Task[None]] = set()
-        self.made = 0
 
     def make(self, line_id: str, description: str, on: str) -> None:
         """Start making the picture for this line. `on` is "board" or "slide"."""
@@ -80,7 +79,6 @@ class Pictures:
             folder.mkdir(parents=True, exist_ok=True)
             (folder / name).write_bytes(data)
             content = f"class-files/{self._room}/{name}"
-            self.made += 1
         except ModelError as e:
             logger.warning("a picture could not be made: %s", e)
         except OSError as e:

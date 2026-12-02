@@ -1,0 +1,488 @@
+{
+ "start": {
+  "board": {
+   "page": 0,
+   "top": 0,
+   "pointer": "",
+   "lines": [],
+   "saved": {}
+  },
+  "stage": {
+   "video": {
+    "src": null,
+    "playing": false,
+    "position": 0.0,
+    "quiet": false
+   },
+   "rows": [
+    [
+     {
+      "source": "board"
+     }
+    ]
+   ],
+   "deck": null,
+   "slide": 1,
+   "ink": {},
+   "marks": {},
+   "pointer": {},
+   "sound": {
+    "src": null,
+    "plays": 0
+   },
+   "steps": {},
+   "seen": {},
+   "screen": {
+    "on": false,
+    "tabs": [],
+    "active": 0,
+    "failed": false
+   }
+  },
+  "floor": {
+   "mode": "hands",
+   "prompt": "",
+   "hands": [],
+   "speaker": null,
+   "paused": false
+  },
+  "polls": [],
+  "split": null,
+  "asks": [],
+  "group": null
+ },
+ "events": [
+  {
+   "type": "plan",
+   "segment": "steps",
+   "title": "Steps",
+   "calculator": false,
+   "seq": 1
+  },
+  {
+   "type": "say",
+   "id": "0000000000",
+   "text": "A slide that is not on the stage has not been seen.",
+   "source": "script",
+   "pos": [
+    "steps",
+    0
+   ],
+   "dur_ms": 50,
+   "seq": 2
+  },
+  {
+   "type": "slides.load",
+   "deck": {
+    "id": "steps",
+    "title": "Slides with steps",
+    "slides": [
+     {
+      "title": "The pull",
+      "items": [],
+      "areas": {},
+      "html": "test/steps-pull.html",
+      "parts": [
+       "coil",
+       "slug"
+      ],
+      "sounds": {
+       "2": "test/test-quiet.wav"
+      },
+      "steps": 4
+     },
+     {
+      "title": "How long is it in the coil?",
+      "items": [
+       {
+        "kind": "text",
+        "name": "",
+        "content": "The coil is 5 cm long. The slug moves at 10 m/s."
+       },
+       {
+        "kind": "math",
+        "name": "how",
+        "content": "\\text{time} = \\frac{\\text{distance}}{\\text{speed}}",
+        "step": 2
+       },
+       {
+        "kind": "math",
+        "name": "sum",
+        "content": "\\frac{0.05}{10} = 0.005 \\text{ s} = 5 \\text{ ms}",
+        "step": 3
+       }
+      ],
+      "areas": {},
+      "steps": 3
+     }
+    ],
+    "name": "test/steps"
+   },
+   "seq": 3
+  },
+  {
+   "type": "heard",
+   "id": "0000000000",
+   "seq": 4
+  },
+  {
+   "type": "say",
+   "id": "0000000000",
+   "text": "Now it is.",
+   "source": "script",
+   "pos": [
+    "steps",
+    2
+   ],
+   "dur_ms": 50,
+   "seq": 5
+  },
+  {
+   "type": "stage.show",
+   "rows": [
+    [
+     {
+      "source": "slides"
+     },
+     {
+      "source": "board"
+     }
+    ]
+   ],
+   "seq": 6
+  },
+  {
+   "type": "slides.step",
+   "at": 2,
+   "seq": 7
+  },
+  {
+   "type": "sound.play",
+   "src": "test/test-quiet.wav",
+   "seq": 8
+  },
+  {
+   "type": "heard",
+   "id": "0000000000",
+   "seq": 9
+  },
+  {
+   "type": "say",
+   "id": "0000000000",
+   "text": "On, and on again.",
+   "source": "script",
+   "pos": [
+    "steps",
+    5
+   ],
+   "dur_ms": 50,
+   "seq": 10
+  },
+  {
+   "type": "slides.step",
+   "at": 3,
+   "seq": 11
+  },
+  {
+   "type": "heard",
+   "id": "0000000000",
+   "seq": 12
+  },
+  {
+   "type": "say",
+   "id": "0000000000",
+   "text": "Back, and shown again.",
+   "source": "script",
+   "pos": [
+    "steps",
+    7
+   ],
+   "dur_ms": 50,
+   "seq": 13
+  },
+  {
+   "type": "slides.step",
+   "at": 2,
+   "seq": 14
+  },
+  {
+   "type": "slides.step",
+   "at": 2,
+   "replay": true,
+   "seq": 15
+  },
+  {
+   "type": "sound.play",
+   "src": "test/test-quiet.wav",
+   "seq": 16
+  },
+  {
+   "type": "heard",
+   "id": "0000000000",
+   "seq": 17
+  },
+  {
+   "type": "say",
+   "id": "0000000000",
+   "text": "Point at a part, mark it, and write beside it and on the slide.",
+   "source": "script",
+   "pos": [
+    "steps",
+    10
+   ],
+   "dur_ms": 50,
+   "seq": 18
+  },
+  {
+   "type": "slides.point",
+   "name": "slug",
+   "seq": 19
+  },
+  {
+   "type": "slides.mark",
+   "style": "box",
+   "name": "slug",
+   "seq": 20
+  },
+  {
+   "type": "slides.write",
+   "id": "n",
+   "kind": "text",
+   "content": "It speeds up here",
+   "area": "slug",
+   "reveal_ms": 500,
+   "seq": 21
+  },
+  {
+   "type": "slides.write",
+   "id": "m",
+   "kind": "text",
+   "content": "A note in the corner",
+   "area": "slide",
+   "reveal_ms": 500,
+   "seq": 22
+  },
+  {
+   "type": "heard",
+   "id": "0000000000",
+   "seq": 23
+  },
+  {
+   "type": "say",
+   "id": "0000000000",
+   "text": "A sound, and then quiet.",
+   "source": "script",
+   "pos": [
+    "steps",
+    15
+   ],
+   "dur_ms": 50,
+   "seq": 24
+  },
+  {
+   "type": "sound.play",
+   "src": "test/test-quiet.wav",
+   "seq": 25
+  },
+  {
+   "type": "sound.stop",
+   "seq": 26
+  },
+  {
+   "type": "board.point",
+   "id": "",
+   "seq": 27
+  },
+  {
+   "type": "slides.point",
+   "name": "",
+   "seq": 28
+  },
+  {
+   "type": "heard",
+   "id": "0000000000",
+   "seq": 29
+  },
+  {
+   "type": "say",
+   "id": "0000000000",
+   "text": "The next slide has steps of its own.",
+   "source": "script",
+   "pos": [
+    "steps",
+    19
+   ],
+   "dur_ms": 50,
+   "seq": 30
+  },
+  {
+   "type": "slides.go",
+   "n": 2,
+   "seq": 31
+  },
+  {
+   "type": "slides.step",
+   "at": 3,
+   "seq": 32
+  },
+  {
+   "type": "heard",
+   "id": "0000000000",
+   "seq": 33
+  },
+  {
+   "type": "say",
+   "id": "0000000000",
+   "text": "And the first is where it was left.",
+   "source": "script",
+   "pos": [
+    "steps",
+    22
+   ],
+   "dur_ms": 50,
+   "seq": 34
+  },
+  {
+   "type": "slides.go",
+   "n": 1,
+   "seq": 35
+  },
+  {
+   "type": "heard",
+   "id": "0000000000",
+   "seq": 36
+  }
+ ],
+ "state": {
+  "board": {
+   "page": 0,
+   "top": 0,
+   "pointer": "",
+   "lines": [],
+   "saved": {}
+  },
+  "stage": {
+   "video": {
+    "src": null,
+    "playing": false,
+    "position": 0.0,
+    "quiet": false
+   },
+   "rows": [
+    [
+     {
+      "source": "slides"
+     },
+     {
+      "source": "board"
+     }
+    ]
+   ],
+   "deck": {
+    "id": "steps",
+    "title": "Slides with steps",
+    "slides": [
+     {
+      "title": "The pull",
+      "items": [],
+      "areas": {},
+      "html": "test/steps-pull.html",
+      "parts": [
+       "coil",
+       "slug"
+      ],
+      "sounds": {
+       "2": "test/test-quiet.wav"
+      },
+      "steps": 4
+     },
+     {
+      "title": "How long is it in the coil?",
+      "items": [
+       {
+        "kind": "text",
+        "name": "",
+        "content": "The coil is 5 cm long. The slug moves at 10 m/s."
+       },
+       {
+        "kind": "math",
+        "name": "how",
+        "content": "\\text{time} = \\frac{\\text{distance}}{\\text{speed}}",
+        "step": 2
+       },
+       {
+        "kind": "math",
+        "name": "sum",
+        "content": "\\frac{0.05}{10} = 0.005 \\text{ s} = 5 \\text{ ms}",
+        "step": 3
+       }
+      ],
+      "areas": {},
+      "steps": 3
+     }
+    ],
+    "name": "test/steps"
+   },
+   "slide": 1,
+   "ink": {
+    "1": [
+     {
+      "id": "n",
+      "kind": "text",
+      "content": "It speeds up here",
+      "area": "slug",
+      "marks": {}
+     },
+     {
+      "id": "m",
+      "kind": "text",
+      "content": "A note in the corner",
+      "area": "slide",
+      "marks": {}
+     }
+    ]
+   },
+   "marks": {
+    "1": {
+     "slug": "box"
+    }
+   },
+   "pointer": {},
+   "sound": {
+    "src": null,
+    "plays": 3
+   },
+   "steps": {
+    "1": {
+     "at": 2,
+     "plays": 1
+    },
+    "2": {
+     "at": 3,
+     "plays": 0
+    }
+   },
+   "seen": {
+    "1": 3,
+    "2": 3
+   },
+   "screen": {
+    "on": false,
+    "tabs": [],
+    "active": 0,
+    "failed": false
+   }
+  },
+  "floor": {
+   "mode": "hands",
+   "prompt": "",
+   "hands": [],
+   "speaker": null,
+   "paused": false
+  },
+  "polls": [],
+  "split": null,
+  "asks": [],
+  "group": null
+ }
+}

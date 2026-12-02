@@ -22,7 +22,6 @@ import asyncio
 import logging
 from typing import Protocol
 
-from ..settings import limit, model_for
 from .providers import Model, ModelError, parse_json
 
 logger = logging.getLogger("lecturer.decisions")
@@ -100,12 +99,6 @@ class ModelDecisions:
 
     async def ask_many(self, questions: list[str]) -> list[float | None]:
         return list(await asyncio.gather(*(self._ask(q) for q in questions)))
-
-
-def make_decisions() -> Decisions | None:
-    """The decision model this process is set up for, or None if there is none."""
-    model = model_for("decisions")
-    return ModelDecisions(model, most=limit("decisions")) if model is not None else None
 
 
 # -- the questions -----------------------------------------------------------------

@@ -36,6 +36,10 @@ import os
 from dataclasses import asdict, dataclass
 from typing import Any
 
+# The name lecturers are sent for by. The web app has the same one (`LECTURER` in
+# web/app/api/connection-details/route.ts).
+AGENT_NAME = "lecturer"
+
 
 def is_on(value: Any) -> bool:
     """A setting from JSON or the environment: true, 1, yes."""

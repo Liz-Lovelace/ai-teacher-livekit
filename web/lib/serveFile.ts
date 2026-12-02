@@ -24,6 +24,16 @@ export const VIDEOS: Record<string, string> = {
   '.webm': 'video/webm',
 };
 
+/** Sounds are sent in pieces too, like videos. */
+export const SOUNDS: Record<string, string> = {
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.ogg': 'audio/ogg',
+  '.oga': 'audio/ogg',
+  '.opus': 'audio/ogg',
+  '.wav': 'audio/wav',
+};
+
 const notFound = () => new Response('Not found', { status: 404 });
 
 /** The parts of an address as plain names: no dot at the start, so no "..", and no

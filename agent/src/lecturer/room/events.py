@@ -24,8 +24,10 @@ from typing import Any
 
 from livekit import rtc
 
+from . import people
 from .board import Board
-from .floor import STAFF, FloorState, role_of
+from .floor import FloorState
+from .people import STAFF, role_of
 from .polls import PollState
 from .stage import Stage
 
@@ -194,7 +196,7 @@ class ClassEvents:
         t = ev["type"]
         if t.startswith("board."):
             self.board.apply(ev)
-        elif t.startswith(("stage.", "slides.", "screen.", "video.")):
+        elif t.startswith(("stage.", "slides.", "screen.", "video.", "sound.")):
             self.stage.apply(ev)
         elif t.startswith("floor."):
             self.floor.apply(ev)
@@ -293,9 +295,9 @@ class ClassEvents:
 
         if not any(is_private(ev) for ev in events):
             return [(message(events), None)]
-        people = list(self._room.remote_participants.values())
-        staff = [p.identity for p in people if role_of(p) in STAFF]
-        students = [p.identity for p in people if role_of(p) not in STAFF]
+        # By tab: each browser is sent its own copy.
+        staff = [p.identity for p in people.staff_tabs(self._room)]
+        students = [p.identity for p in people.student_tabs(self._room)]
         out: list[tuple[str, list[str] | None]] = []
         if staff:
             out.append((message(events), staff))

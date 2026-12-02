@@ -4,6 +4,10 @@
 # /app/generated. The site's name is set when the image is built.
 FROM node:22-slim
 RUN corepack enable && corepack prepare pnpm@10.33.0 --activate
+# The open-room slide viewer uses the same standard-library deck reader as the lecturer.
+RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
+COPY agent/src/lecturer/script/ /app/agent/src/lecturer/script/
+ENV CH_DECK_PYTHON=python3
 WORKDIR /app/web
 COPY web/package.json web/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile

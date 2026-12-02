@@ -12,7 +12,7 @@ from lecturer.models.writer_planner import ModelError, Use
 from lecturer.room.events import ClassEvents
 from lecturer.script.lesson import Prep, parse_segment
 from lecturer.speech.decider import VoiceDecider
-from lecturer.teaching.teacher import Teacher
+from lecturer.teaching.teacher import CLOSING, MAX_SAYS, Teacher
 
 SCRIPT = """---
 id: test
@@ -148,6 +148,108 @@ async def test_the_script_is_read_when_the_writer_fails() -> None:
     teacher, _writer, decider = make([failure, failure, ["end:"]])
     await run(teacher, decider)
     assert "This is the script's first part." in teacher._said
+
+
+LONG = """---
+id: long
+course: test
+title: A long test lesson
+minutes: 5
+---
+part: 1 | Start | must | 1
+title: Part one
+{one}
+pause: 1 Think about it
+say: After the pause, still in part one.
+part: 2 | Middle | must | 1
+clear:
+{two}
+part: 3 | End | must | 1
+{three}
+"""
+
+
+def _long(first: int, others: int) -> tuple[str, list[str]]:
+    """A script with `first` sentences in its first part, before a pause, and `others`
+    in each of the other two. And every sentence of it, in order."""
+
+    def says(part: str, n: int) -> list[str]:
+        return [f"Part {part}, sentence {k}." for k in range(1, n + 1)]
+
+    one, two, three = says("one", first), says("two", others), says("three", others)
+    script = LONG.format(
+        one="\n".join(f"say: {t}" for t in one),
+        two="\n".join(f"say: {t}" for t in two),
+        three="\n".join(f"say: {t}" for t in three),
+    )
+    return script, [*one, "After the pause, still in part one.", *two, *three]
+
+
+def _teaching(script: str, turns: list[list[str] | Exception], **more: Any) -> Any:
+    events = ClassEvents(PretendRoom())  # type: ignore[arg-type]
+    decider = VoiceDecider(PretendVoice(0.002), events, gap_ms=0, pause_scale=0.01)  # type: ignore[arg-type]
+    writer = _Writer(turns)
+    teacher = Teacher(
+        Prep(parse_segment(script), script, "", ""),
+        decider,
+        events,
+        writer,  # type: ignore[arg-type]
+        students=lambda: ["a"],
+        decisions=_Decisions(),
+        time_scale=10,
+        **more,
+    )
+    return teacher, writer, decider, events
+
+
+class _CutOff(_Writer):
+    """A writer that is cut off: each of these turns gives its lines and then fails.
+    After them it ends the class."""
+
+    def __init__(self, turns: list[list[str]]) -> None:
+        super().__init__([])
+        self.cut = turns
+
+    async def lines(self, _system: str, messages: list[dict[str, Any]]) -> AsyncIterator[str]:
+        if not self.cut:
+            yield "end:"
+            return
+        for line in self.cut.pop(0):
+            await asyncio.sleep(0)
+            yield line
+        raise ModelError("pretend failure")
+
+
+async def test_a_part_read_from_the_script_is_read_to_its_end() -> None:
+    """A writer's turn is cut off after `MAX_SAYS` sentences. A part of the script read
+    because the writer failed is not a turn: it is read whole, its pause and what comes
+    after the pause included. And the sentences of the turn that failed are not counted
+    against it."""
+    script, sentences = _long(MAX_SAYS + 4, 2)
+    part_one = sentences[: MAX_SAYS + 5]
+    teacher, _writer, decider, events = _teaching(script, [])
+    # Twice the writer says a few sentences and fails. After the second, the script.
+    said = [f"say: The writer's sentence number {k}." for k in range(1, MAX_SAYS)]
+    teacher._writer = _CutOff([said[:4], said[4:]])  # type: ignore[assignment]
+    await run(teacher, decider)
+    assert [s for s in teacher._said if s in part_one] == part_one
+    # The page the part began with, and the pause in the middle of it, were not lost.
+    pages = events.board.pages.values()
+    assert "Part one" in [ln.content for page in pages for ln in page if ln.kind == "title"]
+    assert any(w.text == "Think about it" for w in teacher._record)
+
+
+async def test_past_the_writer_limit_every_part_is_read_whole() -> None:
+    """With no writer calls left the rest of the class is the script, a part at a time.
+    Every sentence of every part is heard, then the class ends as the script does: the
+    count of sentences is a writer's turn's, and does not run on from part to part."""
+    script, sentences = _long(5, 5)
+    teacher, writer, decider, _events = _teaching(script, [], writer_calls=0)
+    await run(teacher, decider)
+    assert len(sentences) > MAX_SAYS
+    assert [s for s in teacher._said if s in sentences] == sentences
+    assert CLOSING in teacher._said
+    assert writer.shown == []  # the writer was never asked
 
 
 async def test_a_new_wait_is_not_ended_by_answers_to_the_last_one() -> None:
@@ -346,3 +448,78 @@ async def test_with_labels_only_nobody_is_named() -> None:
     await run(teacher, decider)
     assert "nobody is named in class" in teacher._system
     assert teacher._handle("a") == "s1"
+
+
+class _Pictures:
+    """Pictures of the test deck's designed slide, as `slide_pictures.make` keeps them."""
+
+    def seen(self, n: int, at: int) -> dict[str, Any] | None:
+        words = ["There is a current in the coil.", f"step {at} words"]
+        return {"words": words, "parts": {"slug": [0.2, 0.5, 0.1, 0.1]}} if n == 1 else None
+
+    def picture(self, n: int, at: int) -> bytes | None:
+        return f"png {n}-{at}".encode() if n == 1 else None
+
+
+async def test_the_writer_sees_a_designed_slide_once_for_each_step(monkeypatch: Any) -> None:
+    from pathlib import Path
+
+    from lecturer.teaching import teacher as teaching
+
+    lessons = Path(__file__).resolve().parents[2] / "dev" / "checks" / "lessons"
+    monkeypatch.setenv("CH_LESSONS_DIR", str(lessons))
+    monkeypatch.setenv("CH_WRITER_SEES", "on")
+    monkeypatch.setattr(teaching.Teacher, "_pictures", lambda self: _Pictures())
+    teacher, writer, decider = make(
+        [
+            ["at: 1", "slides: test/steps", "show: slides", "say: Here is the slide.", "pause: 1"],
+            ["say: Still the same step.", "pause: 1"],
+            ["step: next", "say: The next step.", "pause: 1"],
+            ["say: The end.", "end:"],
+        ]
+    )
+    await run(teacher, decider)
+    pictures = [
+        next((p for p in shown if isinstance(p, dict) and "image_url" in p), None)
+        if isinstance(shown, list)
+        else None
+        for shown in writer.shown
+    ]
+    texts = [shown if isinstance(shown, str) else shown[-1]["text"] for shown in writer.shown]
+    # Shown once for step 1, not again while it stays there, and once for step 2.
+    assert [p is not None for p in pictures[:4]] == [False, True, False, True]
+    assert "step 1 words" in texts[1] and "step 2 words" in texts[3]
+    assert "slug (the iron slug, with the arrow under it)" in texts[1]
+    assert "coil [not on it at this step]" in texts[1]
+    # Keep the written updates, while only the latest visible step occupies image context.
+    assert sum(isinstance(msg["content"], list) for msg in teacher._messages) == 1
+
+
+def test_writer_describes_fixed_panes_and_labels_both_pictures(monkeypatch: Any) -> None:
+    teacher, _, _ = make([])
+    stage = teacher._events.stage
+    slides = [
+        {"title": name, "items": [], "areas": {}, "html": name + ".html"}
+        for name in ("A", "B", "C")
+    ]
+    stage.apply({"type": "slides.load", "deck": {"id": "test", "slides": slides}})
+    stage.apply(
+        {
+            "type": "stage.show",
+            "rows": [[{"source": "slides", "slide": 2}, {"source": "slides", "slide": 3}]],
+        }
+    )
+
+    class Pictures:
+        def seen(self, n: int, at: int) -> None:
+            return None
+
+        def picture(self, n: int, at: int) -> bytes:
+            return str(n).encode()
+
+    monkeypatch.setattr(teacher, "_pictures", Pictures)
+    assert teacher._new_pictures() == [(2, 1, b"2"), (3, 1, b"3")]
+    assert teacher._new_pictures() == []
+    text = teacher._stage_text()
+    assert "loaded but not on the stage: slide 1" in text
+    assert "showing: slide 2" in text and "showing: slide 3" in text

@@ -25,6 +25,13 @@
    "slide": 1,
    "ink": {},
    "marks": {},
+   "pointer": {},
+   "sound": {
+    "src": null,
+    "plays": 0
+   },
+   "steps": {},
+   "seen": {},
    "screen": {
     "on": false,
     "tabs": [],
@@ -39,13 +46,17 @@
    "speaker": null,
    "paused": false
   },
-  "polls": []
+  "polls": [],
+  "split": null,
+  "asks": [],
+  "group": null
  },
  "events": [
   {
    "type": "plan",
    "segment": "floor",
    "title": "Who may speak",
+   "calculator": false,
    "seq": 1
   },
   {
@@ -461,6 +472,13 @@
    "slide": 1,
    "ink": {},
    "marks": {},
+   "pointer": {},
+   "sound": {
+    "src": null,
+    "plays": 0
+   },
+   "steps": {},
+   "seen": {},
    "screen": {
     "on": false,
     "tabs": [],
@@ -491,6 +509,9 @@
     ],
     "open": false
    }
-  ]
+  ],
+  "split": null,
+  "asks": [],
+  "group": null
  }
 }

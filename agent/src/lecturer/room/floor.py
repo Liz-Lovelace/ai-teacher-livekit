@@ -38,6 +38,8 @@ from typing import TYPE_CHECKING, Any
 from livekit import api, rtc
 
 from ..speech.holds import Hold
+from . import people
+from .people import STAFF, person_of, role_of
 
 if TYPE_CHECKING:
     from ..speech.decider import VoiceDecider
@@ -45,8 +47,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("lecturer.floor")
 
-ROLE_ATTR = "ch.role"
-STAFF = ("helper", "guest")
 MODES = ("closed", "hands", "open")
 
 QUIET_SECONDS = 1.5  # the lecturer carries on this long after the last person stops
@@ -103,24 +103,6 @@ class FloorState:
             self.speaker = None
         elif t == "floor.pause":
             self.paused = bool(ev["on"])
-
-
-PERSON_ATTR = "ch.person"  # who this is: the same on every tab of one person
-
-
-def person_of(participant: rtc.Participant | None, identity: str = "") -> str:
-    """Who this is, counting someone in two tabs (or windows) once. The join server
-    puts the same `ch.person` on every tab of one person; with real accounts, it would
-    be the account."""
-    if participant is None:
-        return identity
-    return participant.attributes.get(PERSON_ATTR, "") or participant.identity
-
-
-def role_of(participant: rtc.Participant | None) -> str:
-    """student, helper or guest. Read from the token-set attribute."""
-    role = participant.attributes.get(ROLE_ATTR, "") if participant else ""
-    return role if role in STAFF else "student"
 
 
 def spoken_name(name: str) -> str:
@@ -232,13 +214,13 @@ class Floor:
         self._events.note("mic_permission_failed", allow=allow)
         return False
 
-    def _students(self) -> list[rtc.RemoteParticipant]:
-        agent = rtc.ParticipantKind.PARTICIPANT_KIND_AGENT
-        people = self._room.remote_participants.values()
-        return [p for p in people if p.kind != agent and role_of(p) == "student"]
+    def _student_tabs(self) -> list[rtc.RemoteParticipant]:
+        # By tab: a microphone's permission is a connection's, so a student in two
+        # tabs has two of them.
+        return people.student_tabs(self._room)
 
     async def mute_everyone(self) -> None:
-        await asyncio.gather(*(self._allow_mic(p.identity, False) for p in self._students()))
+        await asyncio.gather(*(self._allow_mic(p.identity, False) for p in self._student_tabs()))
 
     async def set_mode(self, mode: str, prompt: str = "") -> None:
         if mode not in MODES:
@@ -247,11 +229,13 @@ class Floor:
             was = self.state.mode
             await self._events.emit({"type": "floor.mode", "mode": mode, "prompt": prompt})
             if mode == "open":
-                await asyncio.gather(*(self._allow_mic(p.identity, True) for p in self._students()))
+                await asyncio.gather(
+                    *(self._allow_mic(p.identity, True) for p in self._student_tabs())
+                )
             elif was == "open":
                 keep = self.state.speaker["identity"] if self.state.speaker else ""
-                students = [p for p in self._students() if p.identity != keep]
-                await asyncio.gather(*(self._allow_mic(p.identity, False) for p in students))
+                tabs = [p for p in self._student_tabs() if p.identity != keep]
+                await asyncio.gather(*(self._allow_mic(p.identity, False) for p in tabs))
         self._changed.set()
 
     # -- the hand queue and the floor ------------------------------------------------
@@ -348,12 +332,12 @@ class Floor:
         up = data.payload == "up"
         # One hand for each person, from whichever of their tabs it was raised.
         who = person_of(person)
-        people = self._room.remote_participants
+        here = self._room.remote_participants
         mine = next(
             (
                 h
                 for h in self.state.hands
-                if person_of(people.get(h["identity"]), h["identity"]) == who
+                if person_of(here.get(h["identity"]), h["identity"]) == who
             ),
             None,
         )
@@ -411,14 +395,14 @@ class Floor:
         after a short quiet."""
         agent = rtc.ParticipantKind.PARTICIPANT_KIND_AGENT
         me = self._room.local_participant.identity
-        people = [p for p in speakers if p.identity != me and p.kind != agent]
+        speaking = [p for p in speakers if p.identity != me and p.kind != agent]
         now = time.monotonic()
-        for person in people:
+        for person in speaking:
             self._last_spoke[person.identity] = now
         if self._quiet_timer:
             self._quiet_timer.cancel()
             self._quiet_timer = None
-        if people:
+        if speaking:
             self._decider.hold(Hold.SPEAKING)
         elif self._decider.held_for(Hold.SPEAKING):
             loop = asyncio.get_running_loop()
@@ -441,8 +425,7 @@ class Floor:
         if person.identity == self._sharing:
             self._spawn(self._share_ended(person.identity))
         # A pause belongs to the staff. With none left, nobody could lift it.
-        people = self._room.remote_participants.values()
-        if self.state.paused and not any(role_of(p) in STAFF for p in people):
+        if self.state.paused and not people.staff(self._room):
             self._spawn(self._pause(False))
 
     def _on_track_published(

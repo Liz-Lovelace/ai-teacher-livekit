@@ -23,7 +23,7 @@ import sys
 
 from .script.deck import DeckError, parse_deck
 from .script.lesson import is_lesson, lesson_file, load_prep
-from .script.media import picture_file, video_ref, videos_in
+from .script.media import picture_file, sound_file, video_ref, videos_in
 from .script.steps import StepError
 
 WORDS_PER_SECOND = 2.6  # about how fast a sentence is said
@@ -63,7 +63,7 @@ def check(name: str) -> list[tuple[str, str]]:
             set(re.findall(r"`([\w.-]+\.(?:svg|png|jpg|jpeg|webp|gif))`", prep.notes))
         ):
             out += file_there(f"{folder}/{found}", "picture")
-        return out
+        return out + (check_deck(seg.slides)[0] if seg.slides else [])
     out.append(("ok", f'the script reads: {len(seg.steps)} steps, "{seg.title}"'))
 
     # Time.
@@ -97,31 +97,21 @@ def check(name: str) -> list[tuple[str, str]]:
 
     # Slides.
     names: set[str] = set()
-    for deck in sorted({s.text for s in seg.steps if s.verb == "slides"}):
-        path = lesson_file(f"{deck}.deck")
-        if not path.is_file():
-            out.append(("problem", f"slides `{deck}` are loaded, but there is no {deck}.deck"))
-            continue
-        try:
-            parsed = parse_deck(path.read_text(encoding="utf-8-sig"), deck.split("/")[0])
-        except DeckError as e:
-            out.append(("problem", f"the slides {deck}.deck do not read: {e}"))
-            continue
-        out.append(("ok", f"the slides {deck}.deck read: {len(parsed['slides'])} slides"))
-        for slide in parsed["slides"]:
-            names |= {i["name"] for i in slide["items"] if i["name"]} | set(slide["areas"])
-            for item in slide["items"]:
-                if item["kind"] == "image":
-                    out += file_there(item["content"], "picture")
-                elif item["kind"] == "video" and item["video"]["kind"] == "file":
-                    out += file_there(item["video"]["id"], "video")
+    named = {seg.slides} if seg.slides else set()
+    for deck in sorted({s.text for s in seg.steps if s.verb == "slides"} | named):
+        found_out, found_names = check_deck(deck)
+        out += found_out
+        names |= found_names
     for step in seg.steps:
         # `mark: <style> slide.<name>`: the name is the part after `slide.`.
         if step.on == "slide" and step.verb == "mark" and step.part and step.part not in names:
             out.append(
-                ("problem", f"line {step.line_no}: no slide item or area called {step.part!r}")
+                (
+                    "problem",
+                    f"line {step.line_no}: no slide item, area or part called {step.part!r}",
+                )
             )
-        if step.on == "slide" and step.area and step.area not in names:
+        if step.on == "slide" and step.area and step.area not in names | {"slide"}:
             out.append(("problem", f"line {step.line_no}: no slide area called {step.area!r}"))
 
     # Pictures and video files.
@@ -133,6 +123,9 @@ def check(name: str) -> list[tuple[str, str]]:
             found = picture_file(step.text, folder)
             if found:
                 out += file_there(found, "picture", step.line_no)
+        elif step.verb == "sound" and step.text != "off":
+            if heard := sound_file(step.text, folder):
+                out += file_there(heard, "sound", step.line_no)
         elif step.verb == "video":
             ref = video_ref(step.text, folder)
             if ref is not None and ref.kind == "file":
@@ -148,6 +141,50 @@ def check(name: str) -> list[tuple[str, str]]:
     }
     if web:
         out.append(("ok", f"{len(web)} web video(s) in the prep, which a live teacher may play"))
+    return out
+
+
+def check_deck(deck: str) -> tuple[list[tuple[str, str]], set[str]]:
+    """What is found in a deck, and the names of the items and areas on its slides."""
+    path = lesson_file(f"{deck}.deck")
+    if not path.is_file():
+        return [("problem", f"slides `{deck}` are loaded, but there is no {deck}.deck")], set()
+    try:
+        parsed = parse_deck(path.read_text(encoding="utf-8-sig"), deck.split("/")[0])
+    except DeckError as e:
+        return [("problem", f"the slides {deck}.deck do not read: {e}")], set()
+    out = [("ok", f"the slides {deck}.deck read: {len(parsed['slides'])} slides")]
+    names: set[str] = set()
+    for slide in parsed["slides"]:
+        names |= {i["name"] for i in slide["items"] if i["name"]} | set(slide["areas"])
+        names |= set(slide.get("parts", []))
+        for heard in slide.get("sounds", {}).values():
+            out += file_there(heard, "sound")
+        if "html" in slide:
+            out += designed_slide(slide["html"], slide.get("steps", 1))
+        for item in slide["items"]:
+            if item["kind"] == "image":
+                out += file_there(item["content"], "picture")
+            elif item["kind"] == "video" and item["video"]["kind"] == "file":
+                out += file_there(item["video"]["id"], "video")
+    return out, names
+
+
+def designed_slide(name: str, steps: int) -> list[tuple[str, str]]:
+    """What can be told about a designed slide without drawing it."""
+    if missing := file_there(name, "slide"):
+        return missing
+    html = lesson_file(name).read_text(encoding="utf-8-sig")
+    out = []
+    if re.search(r"<script|<iframe|<meta|\son[a-z]+\s*=", html, re.IGNORECASE):
+        out.append(("problem", f"{name}: scripts, frames and meta tags do not work in a slide"))
+    if re.search(r"(?:src|href)\s*=\s*[\"']?(?:https?:)?//|url\(\s*[\"']?(?:https?:)?//", html):
+        out.append(("problem", f"{name}: it fetches something from the web, which is not allowed"))
+    used = re.findall(r"data-(?:from|until)\s*=\s*[\"']?(\d+)|\.from-(\d+)", html)
+    used += re.findall(r"data-step\s*=\s*[\"']?(\d+)()", html)
+    most = max((int(a or b) for a, b in used), default=1)
+    if most > steps:
+        out.append(("problem", f"{name}: it uses step {most}, but its deck gives it {steps}"))
     return out
 
 

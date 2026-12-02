@@ -517,6 +517,83 @@ a {
   gap: 1.1cqw;
 }
 
+.ch-slide-body[data-split] {
+  flex-direction: row;
+  gap: 3cqw;
+}
+.ch-slide-words,
+.ch-slide-shown {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.1cqw;
+}
+.ch-slide-words {
+  overflow-y: auto;
+}
+.ch-slide-words .ch-slide-step {
+  flex: none;
+}
+.ch-slide-step {
+  display: flex;
+  flex-direction: column;
+  transition: opacity 0.4s;
+}
+.ch-slide-shown .ch-slide-step {
+  flex: 1;
+  min-height: 0;
+}
+.ch-slide-step[data-later] {
+  opacity: 0;
+  visibility: hidden;
+}
+.ch-slides-designed {
+  position: relative;
+}
+.ch-slide-frame {
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #ffffff;
+  /* Students watch. Only the lecturer moves it. */
+  pointer-events: none;
+}
+.ch-back-slide {
+  flex: 1;
+  min-height: 0;
+  margin-bottom: 8px;
+}
+.ch-try {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+.ch-try-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 8px;
+}
+.ch-try-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ch-try-stage {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  margin: 0 auto;
+}
+.ch-try-stage[data-half] {
+  width: 50%;
+}
 .ch-slide-item {
   align-self: flex-start;
   padding: 0.05em 0.35em;
@@ -588,6 +665,86 @@ a {
 .ch-slide-item[data-mark='dim'],
 .ch-slide-area[data-mark='dim'] {
   opacity: 0.35;
+}
+
+/* On a designed slide: marks on its parts, the pointer, and what the lecturer wrote
+   beside a part or on the slide's corner note. Laid over the slide's frame. */
+.ch-slides-designed {
+  --mark: #ffe58a;
+  --accent: #2f5fd0;
+}
+.ch-slide-part,
+.ch-slide-callout,
+.ch-slide-notes,
+.ch-slide-pointer {
+  position: absolute;
+  pointer-events: none;
+}
+.ch-slide-part {
+  border-radius: 0.6cqh;
+  transition:
+    left 0.3s,
+    top 0.3s,
+    width 0.3s,
+    height 0.3s;
+}
+.ch-slide-part[data-mark='highlight'] {
+  background: var(--mark);
+  mix-blend-mode: multiply;
+}
+.ch-slide-part[data-mark='box'] {
+  outline: max(2px, 0.4cqh) solid var(--accent);
+  outline-offset: max(2px, 0.5cqh);
+}
+.ch-slide-part[data-mark='underline'] {
+  border-bottom: max(2px, 0.5cqh) solid var(--accent);
+  border-radius: 0;
+}
+.ch-slide-callout,
+.ch-slide-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3em;
+  padding: 0.8cqh 1.2cqw;
+  background: #fffdf7;
+  color: #17191e;
+  border: 1.5px solid var(--accent);
+  border-radius: 1cqh;
+  font-size: clamp(12px, min(2.4cqw, 3.4cqh), 26px);
+  line-height: 1.35;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.18);
+}
+.ch-slide-notes {
+  right: 1.5cqw;
+  bottom: 2cqh;
+  max-width: 42%;
+  max-height: 60%;
+  overflow: hidden;
+}
+@container (max-aspect-ratio: 1/1) {
+  .ch-slide-notes,
+  .ch-slide-callout {
+    max-width: 70% !important;
+  }
+}
+.ch-slide-pointer {
+  width: 0;
+  height: 0;
+  margin-left: -0.6cqw;
+  transform: translate(-100%, -50%);
+  border-top: max(8px, 1.6cqh) solid transparent;
+  border-bottom: max(8px, 1.6cqh) solid transparent;
+  border-left: max(13px, 2.6cqh) solid var(--accent);
+  transition:
+    left 0.3s,
+    top 0.3s;
+}
+.ch-slide-pointer[data-side='right'] {
+  margin-left: 0.6cqw;
+  transform: translate(0, -50%) scaleX(-1);
+}
+.ch-slide-step.ch-pointed {
+  position: relative;
 }
 
 .ch-slide-count {
@@ -1457,8 +1614,18 @@ a {
 }
 
 /* Looking back: what was said and written, for one student, beside the class. */
+/* The chat and the speakers, which looking back takes the place of. */
+.ch-side {
+  display: contents;
+}
+.ch-side[hidden] {
+  display: none;
+}
+
+/* As wide as the chat and the speakers together (320 + 168), so that the class does
+   not move when it opens. */
 .ch-back {
-  width: min(460px, 42vw);
+  width: 488px;
   flex: none;
   min-height: 0;
   display: flex;
@@ -1476,29 +1643,22 @@ a {
   border-bottom: 1px solid var(--line);
 }
 
+.ch-back-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 10px 14px 0;
+}
+
 .ch-back section {
+  flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
   padding: 10px 14px;
 }
 
-.ch-back h3 {
-  margin: 0 0 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.ch-back-board {
-  flex: 3;
-  border-bottom: 1px solid var(--line);
-}
-
-.ch-back-said {
-  flex: 2;
+.ch-back section[hidden] {
+  display: none;
 }
 
 .ch-back-pages {

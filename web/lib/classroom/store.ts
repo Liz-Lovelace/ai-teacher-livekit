@@ -19,6 +19,10 @@ export const emptyStage: StageState = {
   slide: 1,
   ink: {},
   marks: {},
+  pointer: {},
+  sound: { src: null, plays: 0 },
+  steps: {},
+  seen: {},
   screen: { on: false, tabs: [], active: 0 },
   video: noVideo,
 };
@@ -214,11 +218,20 @@ export function reduceBoard(board: BoardState, ev: ClassEvent): BoardState {
 }
 
 /** Apply one stage event. The same rules as agent/src/lecturer/room/stage.py. */
-export function reduceStage(
-  stage: StageState,
-  ev: ClassEvent,
-  now: number = Date.now(),
-): StageState {
+export function reduceStage(stage: StageState, ev: ClassEvent, now: number): StageState {
+  const next = applyStage(stage, ev, now);
+  // What the class has been shown of each slide, for looking back.
+  let seen = next.seen;
+  for (const pane of next.rows.flat()) {
+    const n = pane.slide ?? next.slide;
+    if (pane.source !== 'slides' || !next.deck?.slides[n - 1]) continue;
+    const furthest = Math.max(seen[n] ?? 0, next.steps[n]?.at ?? 1);
+    if (furthest !== seen[n]) seen = { ...seen, [n]: furthest };
+  }
+  return seen === next.seen ? next : { ...next, seen };
+}
+
+function applyStage(stage: StageState, ev: ClassEvent, now: number = Date.now()): StageState {
   switch (ev.type) {
     case 'video.load':
       return {
@@ -256,7 +269,28 @@ export function reduceStage(
     case 'stage.show':
       return { ...stage, rows: ev.rows };
     case 'slides.load':
-      return { ...stage, deck: ev.deck, slide: 1, ink: {}, marks: {} };
+      return {
+        ...stage,
+        deck: ev.deck,
+        slide: 1,
+        ink: {},
+        marks: {},
+        pointer: {},
+        steps: {},
+        seen: {},
+      };
+    case 'slides.point':
+      // One pointer at a time.
+      return { ...stage, pointer: ev.name ? { [stage.slide]: ev.name } : {} };
+    case 'sound.play':
+      return { ...stage, sound: { src: ev.src, plays: stage.sound.plays + 1 } };
+    case 'sound.stop':
+      return { ...stage, sound: { ...stage.sound, src: null } };
+    case 'slides.step': {
+      if (ev.at < 1 || ev.at > (stage.deck?.slides[stage.slide - 1]?.steps ?? 1)) return stage;
+      const plays = (stage.steps[stage.slide]?.plays ?? 0) + (ev.replay ? 1 : 0);
+      return { ...stage, steps: { ...stage.steps, [stage.slide]: { at: ev.at, plays } } };
+    }
     case 'slides.go':
       return ev.n >= 1 && ev.n <= (stage.deck?.slides.length ?? 0)
         ? { ...stage, slide: ev.n }
@@ -323,7 +357,21 @@ export function reduceStage(
   }
 }
 
+/**
+ * Apply one event. Which part of the state an event changes is told by the first
+ * part of its name, as the lecturer tells it (`_reduce` in
+ * agent/src/lecturer/room/events.py): a new `slides.` event needs a case in
+ * `reduceStage` and nothing here.
+ */
 function reduce(state: ClassState, ev: ClassEvent, now: number): ClassState {
+  const kind = ev.type.split('.')[0];
+  if (kind === 'board') return { ...state, board: reduceBoard(state.board, ev) };
+  const staged = ['stage', 'slides', 'screen', 'video', 'sound'];
+  if (staged.includes(kind)) {
+    return { ...state, stage: reduceStage(state.stage, ev, now) };
+  }
+  if (kind === 'floor') return { ...state, floor: reduceFloor(state.floor, ev) };
+  if (kind === 'poll') return { ...state, polls: reducePolls(state.polls, ev) };
   switch (ev.type) {
     case 'say':
       return {
@@ -393,31 +441,10 @@ function reduce(state: ClassState, ev: ClassEvent, now: number): ClassState {
       return { ...state, asks: state.asks.filter((ask) => ask.id !== ev.id) };
     case 'split.back':
       return state.group ? { ...state, group: { ...state.group, back: true } } : state;
-    case 'poll.open':
-    case 'poll.results':
-    case 'poll.close':
-      return { ...state, polls: reducePolls(state.polls, ev) };
-    case 'floor.mode':
-    case 'floor.hand':
-    case 'floor.give':
-    case 'floor.take':
-    case 'floor.pause':
-      return { ...state, floor: reduceFloor(state.floor, ev) };
-    case 'stage.show':
-    case 'slides.load':
-    case 'slides.go':
-    case 'slides.add':
-    case 'slides.erase':
-    case 'slides.write':
-    case 'slides.mark':
-    case 'slides.fill':
-    case 'screen.state':
-    case 'video.load':
-    case 'video.play':
-    case 'video.stop':
-      return { ...state, stage: reduceStage(state.stage, ev, now) };
     default:
-      return { ...state, board: reduceBoard(state.board, ev) };
+      // An event this browser does not know (a newer lecturer's), or one that only
+      // keeps the numbering whole (`noop`): nothing changes, and the count goes on.
+      return state;
   }
 }
 
@@ -439,7 +466,12 @@ function fromSnapshot(snap: Snapshot, now: number, said: ClassState['said']): Cl
     },
     // A snapshot gives the moment the video is at as it was made, which is now.
     stage: snap.stage
-      ? { ...snap.stage, video: { ...noVideo, ...(snap.stage.video ?? {}), at: now } }
+      ? {
+          ...emptyStage,
+          ...snap.stage,
+          sound: { ...(snap.stage.sound ?? emptyStage.sound), fromSnapshot: true },
+          video: { ...noVideo, ...(snap.stage.video ?? {}), at: now },
+        }
       : emptyStage,
     floor: snap.floor ?? emptyFloor,
     polls: snap.polls ?? [],

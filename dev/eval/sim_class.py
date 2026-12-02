@@ -7,6 +7,25 @@ would to say, divided by --speed. The models are real (the ones set in
 
     cd agent && uv run python ../dev/eval/sim_class.py <scenario.json>
     cd agent && uv run python ../dev/eval/sim_class.py <scenario.json> --no-planner
+    cd agent && uv run python ../dev/eval/sim_class.py <scenario.json> --search
+
+The teacher is set up here, not by `lecturer/agent.py`, so what a real class has and a
+simulated one does not is worth knowing when the two are compared:
+
+    names       Students are shown to the models by label only (s1, s2 ...), as a real
+                class is with CH_STUDENT_NAMES=labels. A real class shows names too by
+                default. Pretend students have no names, and scenarios made from a
+                real class (`from_record.py`) match students by their labels.
+    searching   Off unless --search is given: every search costs something. Without
+                it the teacher is told that nothing can be looked up.
+    groups      There is nowhere to split to, so the class is never in groups.
+    pictures    None are made (`generate`, `draw`): the teacher is told there is no
+                model for it.
+    the screen  Nothing is opened (`open`, `prepare`).
+    speaking    Nobody raises a hand or speaks: students only type, vote and react.
+
+The limits on model calls (CH_WRITER_LIMIT, CH_PLANNER_LIMIT, CH_SEARCH_LIMIT) are
+followed as a real class follows them.
 
 A scenario is written for one lesson, so it is kept with that lesson, not here. The
 lesson needs `part:` lines. A scenario is a JSON file:
@@ -58,12 +77,12 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "agent" / "src"))
 load_dotenv(ROOT / "agent" / ".env.local")
 
-from lecturer.models.decisions import make_decisions  # noqa: E402
+from lecturer.models.search import search  # noqa: E402
 from lecturer.models.writer_planner import Planner, Writer  # noqa: E402
 from lecturer.room.events import ClassEvents  # noqa: E402
 from lecturer.room.polls import Polls  # noqa: E402
 from lecturer.script.lesson import load_prep  # noqa: E402
-from lecturer.settings import model_for  # noqa: E402
+from lecturer.settings import limit, make_decisions, model_for  # noqa: E402
 from lecturer.speech.decider import VoiceDecider  # noqa: E402
 from lecturer.speech.voice import Played  # noqa: E402
 from lecturer.teaching.teacher import Teacher, clock  # noqa: E402
@@ -140,6 +159,7 @@ class Sim:
     scenario: dict[str, Any]
     speed: float
     planner: bool
+    search: bool = False  # look things up on the web, as a real class with a service set does
     lines: list[str] = field(default_factory=list)
     pauses: int = 0
     polls: int = 0
@@ -183,6 +203,11 @@ class Sim:
             minutes=sc.get("minutes"),
             start_at=sc.get("start_at", ""),
             time_scale=self.speed,
+            # The same limits as a real class (`lecturer/agent.py`).
+            writer_calls=limit("writer"),
+            planner_calls=limit("planner"),
+            search=search() if self.search else None,
+            searches=limit("search"),
         )
         for s in students:
             teacher._handle(s)  # so that s1 is shown as s1
@@ -440,10 +465,10 @@ def main() -> None:
     parser.add_argument("scenario")
     parser.add_argument("--speed", type=float, default=2.0, help="class time per real second")
     parser.add_argument("--no-planner", action="store_true")
+    parser.add_argument("--search", action="store_true", help="look things up (costs)")
     args = parser.parse_args()
-    sim = Sim(
-        json.loads(Path(args.scenario).read_text(encoding="utf-8")), args.speed, not args.no_planner
-    )
+    scenario = json.loads(Path(args.scenario).read_text(encoding="utf-8"))
+    sim = Sim(scenario, args.speed, not args.no_planner, search=args.search)
     sim.args_scenario = args.scenario  # type: ignore[attr-defined]
     path = asyncio.run(sim.run())
     print(f"\nwritten to {path}")

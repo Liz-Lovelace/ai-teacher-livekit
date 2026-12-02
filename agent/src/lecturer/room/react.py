@@ -18,7 +18,8 @@ from typing import TYPE_CHECKING, Any
 
 from livekit import rtc
 
-from .floor import person_of, role_of
+from . import people
+from .people import person_of
 from .streams import read_capped, refuse
 
 if TYPE_CHECKING:
@@ -37,29 +38,27 @@ class Reactions:
         self._room = room
         self._events = events
         self._decider = decider
-        self._done: set[str] = set()  # who has pressed done since the task began
-        self._seen: list[tuple[float, str, str]] = []  # when, kind, who: the last minute
+        self._done: set[str] = set()  # the people who have pressed done since the task began
+        # When, kind, and from which tab: what stops one tab sending them too fast.
+        self._seen: list[tuple[float, str, str]] = []
         self._tasks: set[asyncio.Task[Any]] = set()
         # Told of every reaction: (who, kind). The live teacher listens here.
         self.listener: Callable[[str, str], None] | None = None
 
     def register(self) -> None:
         self._room.register_text_stream_handler(REACT_TOPIC, self._on_stream)
-        self._room.on("participant_disconnected", lambda p: self._done.discard(p.identity))
+        self._room.on("participant_disconnected", self._on_left)
+
+    def _on_left(self, tab: rtc.RemoteParticipant) -> None:
+        """Someone who has gone is no longer done. But done is a person's: closing one
+        of two tabs does not take it back."""
+        who = person_of(tab)
+        if not any(p.identity != tab.identity for p in people.tabs_of(self._room, who)):
+            self._done.discard(who)
 
     def begin_task(self) -> None:
         """A thinking pause starts: forget who was done with the last one."""
         self._done.clear()
-
-    def recent(self, kind: str, seconds: float) -> int:
-        """How many different people gave this reaction in the last while."""
-        since = time.monotonic() - seconds
-        return len({who for at, k, who in self._seen if k == kind and at >= since})
-
-    def _students(self) -> set[str]:
-        agent = rtc.ParticipantKind.PARTICIPANT_KIND_AGENT
-        people = self._room.remote_participants.values()
-        return {person_of(p) for p in people if p.kind != agent and role_of(p) == "student"}
 
     def _on_stream(self, reader: rtc.TextStreamReader, identity: str) -> None:
         task = asyncio.create_task(self._read(reader, identity))
@@ -82,9 +81,9 @@ class Reactions:
         if kind == "done" and self.listener is None:
             # (The live teacher decides for itself when a wait is over.)
             self._done.add(person_of(self._room.remote_participants.get(identity), identity))
-            students = self._students()
+            students = people.students(self._room)
             if students and students <= self._done:
                 await asyncio.sleep(ALL_DONE_GRACE_SECONDS)
-                if self._students() <= self._done:
+                if people.students(self._room) <= self._done:
                     # Every student has finished: no need to wait out the pause.
                     self._decider.end_pause()

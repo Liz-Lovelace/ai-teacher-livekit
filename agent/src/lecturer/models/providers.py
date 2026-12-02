@@ -26,6 +26,7 @@ caller decides what a class does without the answer.
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -408,3 +409,14 @@ class CompatibleModel:
         except Exception as e:
             raise ModelError(self._explain(e)) from e
         self._check(finish)
+
+
+def picture_part(model: object, png: bytes) -> dict[str, Any]:
+    """A PNG picture as a part of a message, as this model's service takes it."""
+    data = base64.b64encode(png).decode()
+    if isinstance(model, AnthropicModel):
+        return {
+            "type": "image",
+            "source": {"type": "base64", "media_type": "image/png", "data": data},
+        }
+    return {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{data}"}}

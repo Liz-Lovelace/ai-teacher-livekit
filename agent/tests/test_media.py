@@ -404,6 +404,35 @@ async def test_a_made_picture_fills_its_place_or_closes_it(
     assert len(server.sent) == 1
 
 
+async def test_the_teacher_is_told_when_a_picture_on_a_slide_could_not_be_made(
+    pretend: tuple[Pretend, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On a slide as on the board: otherwise it would go on to talk about, and point
+    at, a picture that nobody can see."""
+    server, url = pretend
+    server.status = 500
+    monkeypatch.setenv("CH_GENERATED_DIR", str(tmp_path))
+    teacher, _writer, decider = make([])
+    events = teacher._events
+    model = ImageModel("local:m", "m", base_url=url, api_key="", provider="local")
+    decider.pictures = Pictures(events, model, "room")
+    voice = asyncio.create_task(decider.run())
+    decider.enqueue_steps(
+        parse_steps(
+            "slide: new Cells\nshow: slides\nsay: Here is a cell.\n"
+            "generate c1 @slide: a cell\nnote n1 @slide: its wall\nplot g1 @slide: x^2 | x -2 to 2"
+        ),
+        source="script",
+    )
+    await until(lambda: any(ln.get("failed") for ln in events.stage.ink.get(1, [])))
+    voice.cancel()
+    seen = teacher._stage_text()
+    assert "c1 @slide (image): a picture: a cell (could not be made: nothing is shown)" in seen
+    # What it needs to change the slide is still there: each line's name and place.
+    assert "n1 @slide (text): its wall" in seen
+    assert "g1 @slide (plot): a graph of x^2 | x -2 to 2" in seen
+
+
 async def test_with_no_image_model_the_lesson_goes_on_without_the_picture() -> None:
     events = ClassEvents(PretendRoom())  # type: ignore[arg-type]
     decider = VoiceDecider(PretendVoice(), events, gap_ms=0)  # type: ignore[arg-type]

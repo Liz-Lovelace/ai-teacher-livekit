@@ -249,7 +249,8 @@ Cloud's agent hosting, are not supported yet.
   - `script/`: the lesson format: scripts (`steps.py`, `lesson.py`), slides
     (`deck.py`), pictures and videos (`media.py`).
   - `room/`: what the class sees and does: the event stream and log, board, stage,
-    shared screen, chat, the floor, reactions, polls, pictures, groups.
+    shared screen, chat, the floor, reactions, polls, pictures, groups. Who is here,
+    counted as tabs or as people, is `people.py`.
   - `speech/`: the speech queue (`decider.py`), the voice, and hearing.
   - `teaching/`: the live teacher (`teacher.py`), its prompts, the groups' overseer,
     and chat answers for a class read from its script.

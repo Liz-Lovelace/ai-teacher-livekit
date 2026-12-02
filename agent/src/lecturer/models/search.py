@@ -40,7 +40,6 @@ logger = logging.getLogger("lecturer.search")
 
 MOST_RESULTS = 5
 MOST_TEXT = 320  # characters of each result shown to the teacher
-DEFAULT_LIMIT = 10
 OFF = ("", "off", "none", "0", "false", "no")
 
 

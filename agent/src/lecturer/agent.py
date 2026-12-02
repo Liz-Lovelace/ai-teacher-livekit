@@ -10,8 +10,6 @@ plain code, because a lecture is not a one-to-one conversation.
 from __future__ import annotations
 
 import asyncio
-import contextlib
-import json
 import logging
 import os
 import time
@@ -20,25 +18,26 @@ from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
-from livekit import api, rtc
+from livekit import rtc
 from livekit.agents import AgentServer, AutoSubscribe, JobContext, cli
 
-from .job import LecturerJob, is_on
+from .job import AGENT_NAME, LecturerJob, is_on
 from .models.chat_answers import ChatAnswerer
-from .models.decisions import make_decisions
 from .models.search import search
 from .models.writer_planner import Planner, Writer
+from .room import people
 from .room.chat import Chat, ChatMessage
 from .room.events import ClassEvents
-from .room.floor import STAFF, Floor, person_of, role_of
-from .room.groups import KEEPER, Groups, lecturer_api
+from .room.floor import Floor
+from .room.groups import GroupLink, Groups
+from .room.people import STAFF, person_of, role_of
 from .room.pictures import Pictures
 from .room.polls import Polls
 from .room.react import Reactions
 from .room.screen import ScreenShare
 from .script.lesson import load_prep, load_segment
 from .script.steps import parse_steps
-from .settings import drawing_model, image_model, limit, model_for
+from .settings import drawing_model, image_model, limit, make_decisions, model_for
 from .speech.decider import VoiceDecider
 from .speech.hearing import Hearing
 from .speech.holds import Hold
@@ -53,14 +52,12 @@ logger = logging.getLogger("lecturer")
 ROOT = Path(__file__).resolve().parents[3]
 load_dotenv(ROOT / "agent" / ".env.local")
 
-AGENT_NAME = "lecturer"
 END_LINGER_SECONDS = 120
 GOING_BACK = "We are going back to the main class now."
 NOTHING_TO_READ = (
     "This lesson is taught live, from its notes, and no writer model is set up here. "
     "So there is nothing to read out. Whoever runs this class can set one in the settings."
 )
-REPORT_SECONDS = 8
 
 
 def _when(person: Any) -> float:
@@ -263,27 +260,11 @@ async def lecture(ctx: JobContext) -> None:
 
     def name_of(who: str) -> str:
         """The name a person gave, from any tab of theirs that is here."""
-        for p in ctx.room.remote_participants.values():
-            if person_of(p) == who and p.name:
-                return p.name
-        return ""
+        return next((p.name for p in people.tabs_of(ctx.room, who) if p.name), "")
 
-    def students() -> int:
-        agent = rtc.ParticipantKind.PARTICIPANT_KIND_AGENT
-        people = ctx.room.remote_participants.values()
-        return len({person_of(p) for p in people if p.kind != agent and p.identity != KEEPER})
-
-    def student_ids() -> list[str]:
-        agent = rtc.ParticipantKind.PARTICIPANT_KIND_AGENT
-        people = ctx.room.remote_participants.values()
+    def students() -> list[str]:
         # By person: someone here in two tabs is one student, whichever tabs are open.
-        return sorted(
-            {
-                person_of(p)
-                for p in people
-                if p.kind != agent and role_of(p) == "student" and p.identity != KEEPER
-            }
-        )
+        return sorted(people.students(ctx.room))
 
     teacher: Teacher | None = None
     questions: Questions | None = None
@@ -293,7 +274,7 @@ async def lecture(ctx: JobContext) -> None:
             decider,
             events,
             Writer(writer_model),
-            students=student_ids,
+            students=students,
             decisions=make_decisions(),
             planner=Planner(planner_model) if planner_model is not None else None,
             # A group has the time its split gave it, not the whole lesson's.
@@ -358,63 +339,44 @@ async def lecture(ctx: JobContext) -> None:
         # floor, a helper's pause) are separate and do not stand in for it.
         if groups is not None and groups.away:
             return  # everyone is in a group: the main lecturer waits for them
-        if students() == 0 and not decider.held_for(Hold.EMPTY_ROOM):
+        # Anyone at all, staff included: a helper alone in the room is still taught.
+        anyone = bool(people.people(ctx.room))
+        if not anyone and not decider.held_for(Hold.EMPTY_ROOM):
             logger.info("the room is empty, holding")
             decider.hold(Hold.EMPTY_ROOM)
-        elif students() > 0 and decider.held_for(Hold.EMPTY_ROOM):
+        elif anyone and decider.held_for(Hold.EMPTY_ROOM):
             logger.info("someone is here, carrying on")
             decider.resume(Hold.EMPTY_ROOM)
 
     if groups is not None:
         groups.on_change = on_people
 
-    # A group's lecturer tells the main class how it is going, and is told when to end,
-    # through its own room's metadata.
-    called_back = asyncio.Event()
-
-    def room_meta() -> dict[str, Any]:
-        with contextlib.suppress(ValueError):
-            return dict(json.loads(ctx.room.metadata or "{}"))
-        return {}
-
-    def on_room_meta(*_: Any) -> None:
-        if room_meta().get("close"):
-            called_back.set()
-
-    async def report(lk: Any, began: float) -> None:
-        status: dict[str, Any] = {"phase": events.phase}
-        if not (group or {}).get("private"):
-            status.update(
-                minutes_in=round((time.monotonic() - began) / 60, 1),
-                students=students(),
-                last_said=list(events.said)[-3:],
-            )
-        with contextlib.suppress(Exception):
-            await lk.room.update_room_metadata(
-                api.UpdateRoomMetadataRequest(
-                    room=ctx.room.name, metadata=json.dumps({**room_meta(), "status": status})
-                )
-            )
-
-    async def reporting(lk: Any) -> None:
-        began = time.monotonic()
-        while True:
-            await report(lk, began)
-            await asyncio.sleep(REPORT_SECONDS)
+    # A group's lecturer tells the main class how it is going, and is told when to end
+    # (`GroupLink` in `groups.py`). A main class is never called back.
+    link: GroupLink | None = None
+    if group is not None:
+        link = GroupLink(
+            ctx.room,
+            events,
+            private=bool(group.get("private")),
+            # Its students, not its helpers: a group of a helper alone has none.
+            students=lambda: len(students()),
+        )
+    called_back = link.called_back if link is not None else asyncio.Event()
 
     closed = asyncio.Event()
-    ctx.room.on("room_metadata_changed", on_room_meta)
     ctx.room.on("participant_connected", on_people)
     ctx.room.on("participant_disconnected", on_people)
     ctx.room.on("disconnected", lambda *_: closed.set())
 
-    async def until_closed(coro: Coroutine[Any, Any, Any]) -> bool:
-        """Wait for `coro`, giving up if the room closes. True if it finished."""
+    async def until_closed(coro: Coroutine[Any, Any, Any], *also: asyncio.Event) -> bool:
+        """Wait for `coro`, giving up if the room closes (or one of `also` is set).
+        True unless the room closed."""
         task = asyncio.ensure_future(coro)
-        closing = asyncio.ensure_future(closed.wait())
-        await asyncio.wait({task, closing}, return_when=asyncio.FIRST_COMPLETED)
-        task.cancel()
-        closing.cancel()
+        others = [asyncio.ensure_future(event.wait()) for event in (closed, *also)]
+        await asyncio.wait({task, *others}, return_when=asyncio.FIRST_COMPLETED)
+        for waiting in (task, *others):
+            waiting.cancel()
         if task.done() and not task.cancelled() and task.exception() is not None:
             # Not a class that finished: one that broke. Say so, loudly.
             logger.error("the class stopped with an error", exc_info=task.exception())
@@ -423,43 +385,31 @@ async def lecture(ctx: JobContext) -> None:
 
     async def until_called_back(coro: Coroutine[Any, Any, Any]) -> bool:
         """As `until_closed`, and a group also stops when the main class calls it back."""
-        task = asyncio.ensure_future(coro)
-        calling = asyncio.ensure_future(called_back.wait())
-        finished = await until_closed(
-            asyncio.wait({task, calling}, return_when=asyncio.FIRST_COMPLETED)
-        )
-        task.cancel()
-        calling.cancel()
-        if task.done() and not task.cancelled() and task.exception() is not None:
-            logger.error("the class stopped with an error", exc_info=task.exception())
-            events.note("crashed", error=type(task.exception()).__name__)
-        return finished
+        return await until_closed(coro, called_back)
 
     # The class starts a few seconds after the first person arrives (start_delay).
     # A group's lecturer says at once that it is here, so the main class can tell a
     # group still waiting for its students from a group that has no lecturer.
-    lk = lecturer_api() if group is not None else None
-    reporter: asyncio.Task[None] | None = None
     try:
-        if lk is not None:
-            await report(lk, time.monotonic())
+        if link is not None:
+            link.register()
+            await link.report()
         logger.info("waiting for the first student")
-        on_room_meta()
         if not await until_called_back(ctx.wait_for_participant()):
             return
         if called_back.is_set():
             # A group nobody came to, ended by the main class before it began.
             logger.info("called back before anyone came")
             await events.emit({"type": "phase", "phase": "ended"})
-            if lk is not None:
-                await report(lk, 0)
+            if link is not None:
+                await link.ended()
             return
         await asyncio.sleep(start_delay)
 
         logger.info("teaching %s%s", lesson, " live" if live else "")
         await events.emit({"type": "phase", "phase": "teaching"})
-        reporter = asyncio.create_task(reporting(lk)) if lk is not None else None
-        on_room_meta()  # it may have been called back before it began
+        if link is not None:
+            link.begin()
         if teacher is not None:
             finished = await until_called_back(teacher.run())
             use = teacher.use()
@@ -468,7 +418,7 @@ async def lecture(ctx: JobContext) -> None:
         else:
             decider.enqueue_segment(segment)
             finished = await until_called_back(decider.wait_until_idle())
-        if finished and group is not None:
+        if finished and group is not None and link is not None:
             # A group ends by sending its students back to the main class.
             if called_back.is_set():
                 decider.clear()
@@ -478,9 +428,7 @@ async def lecture(ctx: JobContext) -> None:
                 return
             await events.emit({"type": "split.back", "room": group["main"]})
             await events.emit({"type": "phase", "phase": "ended"})
-            if reporter is not None:
-                reporter.cancel()
-            await report(lk, 0)
+            await link.ended()
             await until_closed(asyncio.sleep(6))
         elif finished:
             # A student may still have the floor when the script runs out.
@@ -501,14 +449,14 @@ async def lecture(ctx: JobContext) -> None:
             # Stay so that late students see that it ended, then leave.
             await until_closed(asyncio.sleep(END_LINGER_SECONDS))
     finally:
-        if reporter is not None:
-            reporter.cancel()
-        if lk is not None:
-            with contextlib.suppress(Exception):
-                await lk.aclose()
+        if link is not None:
+            await link.close()
         run_task.cancel()
         floor_task.cancel()
         voice.stop()
+        for maker in (decider.pictures, decider.drawings):
+            if maker is not None:
+                await maker.close()  # a picture still being made is for nobody now
         await screen.close()
         await floor.close()
         await hearing.close()

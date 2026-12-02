@@ -30,7 +30,13 @@ The main lecturer and the group lecturers are in different rooms, so they talk t
 each group room's metadata, which LiveKit holds: the group's lecturer writes how it is
 going there (what it has said, never what students said), and the main lecturer reads
 it and, to end a group, writes `close` there. A group that was made to be private (one
-student taken aside) reports only that it is still going.
+student taken aside) reports only that it is still going. Both ends of that are in
+this file: `Groups` is the main lecturer's, and `GroupLink` is a group lecturer's.
+
+The metadata is one piece of JSON that both ends write whole, each from its own last
+reading of it, so either may write over what the other has just written. Nothing here
+relies on a key staying: a call back, once read, is remembered (`GroupLink.called_back`),
+and the main lecturer goes on without a group that does not answer (`CLOSE_WAIT`).
 
 LiveKit closes a room a few seconds after the last person leaves it, and a lecturer
 does not count as a person. When the whole class goes into groups the main room is
@@ -56,20 +62,20 @@ from typing import Any
 
 from livekit import api, rtc
 
-from ..job import LecturerJob
+from ..job import AGENT_NAME, LecturerJob
 from ..script.lesson import is_lesson
 from ..script.steps import Step
+from . import people
 from .events import ClassEvents
-from .floor import STAFF, person_of, role_of
+from .people import KEEPER, STAFF, person_of, role_of
 
 logger = logging.getLogger("lecturer.groups")
 
-AGENT_NAME = "lecturer"
 GROUP_OF = "ch_group_of"  # in a group room's metadata: the room it split from
 SPLIT_RPC = "ch.split"
 WATCH_SECONDS = 4.0
-KEEPER = "ch-keeper"  # the hidden connection that keeps the main room open
 CLOSE_WAIT = 25.0  # how long a group has to wind up before the class goes on without it
+REPORT_SECONDS = 8  # how often a group's lecturer says how it is going
 ASK_WAIT = 90.0  # how long a helper has to answer before it counts as no
 
 
@@ -108,6 +114,109 @@ class Group:
 
 def lecturer_api() -> api.LiveKitAPI:
     return api.LiveKitAPI(os.environ["LIVEKIT_URL"].replace("ws", "http", 1))
+
+
+class GroupLink:
+    """A group lecturer's end of its talk with the main class.
+
+    It writes how the group is going in its own room's metadata, where the main
+    lecturer reads it (`Groups._watching`), and it reads there that the main class
+    has called the group back (`Groups.close`).
+
+    The order matters. `report` is called once as soon as the lecturer is in the room,
+    before any student is: a group that has never reported is taken to have no
+    lecturer, and is ended. `begin` is called when teaching starts, and `ended` when
+    the group is over, after the phase has been changed to say so.
+    """
+
+    def __init__(
+        self,
+        room: rtc.Room,
+        events: ClassEvents,
+        *,
+        private: bool,
+        students: Callable[[], int],
+        lk: Any = None,
+    ) -> None:
+        self._room = room
+        self._events = events
+        self._private = private  # one student taken aside: only its phase is reported
+        self._students = students
+        self._lk = lk
+        self._began: float | None = None  # when teaching began
+        self._reporter: asyncio.Task[None] | None = None
+        # Set when the main class calls the group back, and never cleared: its `close`
+        # may be written over in the metadata a moment after it was read.
+        self.called_back = asyncio.Event()
+
+    def register(self) -> None:
+        self._room.on("room_metadata_changed", self.look)
+        self.look()
+
+    def _meta(self) -> dict[str, Any]:
+        with contextlib.suppress(ValueError):
+            return dict(json.loads(self._room.metadata or "{}"))
+        return {}
+
+    def look(self, *_: Any) -> None:
+        """See whether the main class has called this group back. Asked whenever the
+        metadata changes, and again at each point where a call back may have been
+        missed (before waiting for students, and as teaching begins)."""
+        if self._meta().get("close"):
+            self.called_back.set()
+
+    async def report(self) -> None:
+        """Say how the group is going. What its lecturer said, how many students it
+        has, how long it has run: never anything a student said, and of a private
+        group only that it is going."""
+        if self._lk is None:
+            self._lk = lecturer_api()
+        status: dict[str, Any] = {"phase": self._events.phase}
+        if not self._private:
+            began = self._began
+            status.update(
+                minutes_in=0.0 if began is None else round((time.monotonic() - began) / 60, 1),
+                students=self._students(),
+                last_said=list(self._events.said)[-3:],
+            )
+        with contextlib.suppress(Exception):
+            # Everything else in the metadata is kept as it was read: which room this
+            # is a group of, and who alone may join it.
+            await self._lk.room.update_room_metadata(
+                api.UpdateRoomMetadataRequest(
+                    room=self._room.name, metadata=json.dumps({**self._meta(), "status": status})
+                )
+            )
+
+    def begin(self) -> None:
+        """Teaching has begun: from now, report every few seconds."""
+        self._began = time.monotonic()
+        self._reporter = asyncio.create_task(self._reporting())
+        self.look()  # it may have been called back before it began
+
+    async def _reporting(self) -> None:
+        while True:
+            await self.report()
+            await asyncio.sleep(REPORT_SECONDS)
+
+    async def _stop_reporting(self) -> None:
+        reporter, self._reporter = self._reporter, None
+        if reporter is not None:
+            reporter.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await reporter
+
+    async def ended(self) -> None:
+        """The group is over: say so, as the last thing said. The main class is
+        waiting to read that the phase is "ended"."""
+        await self._stop_reporting()
+        await self.report()
+
+    async def close(self) -> None:
+        await self._stop_reporting()
+        if self._lk is not None:
+            with contextlib.suppress(Exception):
+                await self._lk.aclose()
 
 
 class Groups:
@@ -167,12 +276,7 @@ class Groups:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
-    # -- who is here ------------------------------------------------------------------
-
-    def _people(self) -> list[rtc.RemoteParticipant]:
-        agent = rtc.ParticipantKind.PARTICIPANT_KIND_AGENT
-        people = self._room.remote_participants.values()
-        return [p for p in people if p.kind != agent and p.identity != KEEPER]
+    # -- who is here (`people.py`: some of this is by tab, and some by person) ----------
 
     async def _keep(self) -> None:
         """Keep the main room open while nobody but the lecturer is in it."""
@@ -212,16 +316,18 @@ class Groups:
                 await keeper.disconnect()
 
     def helpers(self) -> int:
-        return sum(1 for p in self._people() if role_of(p) in STAFF)
+        """The helpers here, as people: one helper in two tabs supervises one group."""
+        return len(people.staff(self._room))
 
     def most_groups(self) -> int:
         """How many groups the class could be split into now."""
-        students = len(self._students())
+        students = len(people.students(self._room))
         per = helpers_per_group()
         return students if per == 0 else min(students, self.helpers() // per)
 
-    def _students(self) -> list[rtc.RemoteParticipant]:
-        return [p for p in self._people() if role_of(p) == "student"]
+    def _student_tabs(self) -> list[rtc.RemoteParticipant]:
+        """Every tab of every student: each browser is told where to go."""
+        return people.student_tabs(self._room)
 
     @property
     def open_now(self) -> bool:
@@ -235,6 +341,8 @@ class Groups:
                 "for": g.brief or f"the prepared lesson {g.lesson}",
                 "ended": g.ended,
                 "private": g.private,
+                # Since its room was made, which is before its students could be in it.
+                "minutes_open": round((time.monotonic() - g.made_at) / 60, 1),
                 **({} if g.private else g.report),
             }
             for g in self._groups
@@ -264,8 +372,8 @@ class Groups:
         if group.private:
             # Only this student (and staff) may join it: the web app checks.
             # As people, which is what the web app checks a join against.
-            people = self._room.remote_participants
-            group.meta["only"] = sorted({person_of(people.get(i), i) for i in self._to})
+            here = self._room.remote_participants
+            group.meta["only"] = sorted({person_of(here.get(i), i) for i in self._to})
         await self._lk.room.create_room(
             api.CreateRoomRequest(
                 name=group.room,
@@ -315,10 +423,10 @@ class Groups:
         to: dict[str, str] = {}
         if step.style == "random":
             # By person, so that someone here in two tabs goes to one group in both.
-            people = sorted({person_of(p) for p in self._students()})
-            random.shuffle(people)
-            group_of = {who: planned[n % len(planned)].id for n, who in enumerate(people)}
-            to = {p.identity: group_of[person_of(p)] for p in self._students()}
+            shuffled = sorted(people.students(self._room))
+            random.shuffle(shuffled)
+            group_of = {who: planned[n % len(planned)].id for n, who in enumerate(shuffled)}
+            to = {p.identity: group_of[person_of(p)] for p in self._student_tabs()}
         self._groups, self._one, self.away = planned, False, True
         self._how, self._to = step.style, dict(to)
         await self._keep()
@@ -337,7 +445,7 @@ class Groups:
     async def aside(self, step: Step, said: list[str]) -> str:
         """Take one student aside, if a helper agrees. "" if it was done."""
         # The teacher names a person; any tab of theirs will do to find them.
-        who = next((p for p in self._students() if person_of(p) == step.text), None)
+        who = next((p for p in self._student_tabs() if person_of(p) == step.text), None)
         if self._groups:
             return "the class is already in groups"
         if who is None or role_of(who) != "student":
@@ -364,7 +472,7 @@ class Groups:
         await self._events.emit({"type": "split.asked", "id": ask, "ok": agreed})
         if not agreed:
             return "no helper agreed to it"
-        tabs = [p for p in self._students() if person_of(p) == step.text]
+        tabs = [p for p in self._student_tabs() if person_of(p) == step.text]
         if self._groups or not tabs:
             return "things changed while a helper was deciding"
         self._how, self._to = "one", {p.identity: group.id for p in tabs}
@@ -382,7 +490,9 @@ class Groups:
                 "groups": [group.public()],
                 # Every tab of theirs goes (someone may be here in two).
                 "to": {
-                    p.identity: group.id for p in self._students() if person_of(p) == person_of(who)
+                    p.identity: group.id
+                    for p in self._student_tabs()
+                    if person_of(p) == person_of(who)
                 },
             }
         )

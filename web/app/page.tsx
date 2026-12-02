@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { listLessons } from '@/lib/lessons';
+import { listDecks, listLessons } from '@/lib/lessons';
 import { OPEN_ROOMS } from '@/lib/schedule';
 import { SITE_NAME } from '@/lib/site';
 
@@ -29,6 +29,7 @@ export default async function Page() {
   }
   const fresh = freshSuffix();
   const lessons = await listLessons();
+  const decks = await listDecks();
   return (
     <main className="ch-join">
       <div>
@@ -37,6 +38,17 @@ export default async function Page() {
           Development build. Each link starts a new class from the beginning, a few seconds after
           you join.
         </p>
+        {decks.length > 0 ? (
+          <p>
+            Look through slides:{' '}
+            {decks.map((deck, i) => (
+              <span key={deck}>
+                {i ? ', ' : ''}
+                <Link href={`/slides/${deck}`}>{deck}</Link>
+              </span>
+            ))}
+          </p>
+        ) : null}
         {lessons.length === 0 ? (
           <p>
             There are no lessons yet. A lesson is a script,{' '}

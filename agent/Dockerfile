@@ -11,5 +11,6 @@ WORKDIR /app/agent
 COPY agent/pyproject.toml agent/uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project --extra openai
 COPY agent/ ./
+COPY web/lib/slideFrame.ts /app/web/lib/slideFrame.ts
 RUN uv sync --locked --no-dev --extra openai
 CMD ["uv", "run", "--no-sync", "python", "-m", "lecturer.agent", "start"]

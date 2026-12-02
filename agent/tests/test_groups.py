@@ -16,7 +16,7 @@ from fakes import PretendPerson, PretendRoom, PretendVoice, until
 
 from lecturer.models.providers import Reply
 from lecturer.room.events import ClassEvents
-from lecturer.room.groups import GROUP_OF, Groups
+from lecturer.room.groups import GROUP_OF, GroupLink, Groups
 from lecturer.script.steps import parse_steps
 from lecturer.speech.decider import IN_GROUPS, VoiceDecider, utterances_from_steps
 from lecturer.teaching.overseer import Overseer
@@ -197,6 +197,25 @@ async def test_one_student_is_taken_aside_only_if_a_helper_agrees() -> None:
     # With one helper the class would be left alone, so it is not done.
     groups, _, _, _ = make(PretendPerson("ada"), PretendPerson("hana", HELPER))
     assert "2 human helpers" in await groups.aside(aside, [])
+    # One helper in two tabs is still one helper.
+    hana_too = PretendPerson("hana__2", HELPER, person="hana")
+    groups, _, _, _ = make(PretendPerson("ada"), PretendPerson("hana", HELPER), hana_too)
+    assert groups.helpers() == 1
+    assert "2 human helpers" in await groups.aside(aside, [])
+
+
+async def test_helpers_and_students_are_counted_as_people_not_tabs() -> None:
+    """The rule that a split is supervised is about people. A helper with the class
+    open in two tabs is one helper, and a student in two tabs is one student."""
+    hana_too = PretendPerson("hana__2", HELPER, person="hana")
+    ada_too = PretendPerson("ada__2", person="ada")
+    groups, events, lk, _ = make(
+        PretendPerson("ada"), ada_too, PretendPerson("bo"), PretendPerson("hana", HELPER), hana_too
+    )
+    assert groups.helpers() == 1 and groups.most_groups() == 1
+    why = await groups.open(SPLIT, [])
+    assert "2 human helpers" in why and "there is 1" in why
+    assert events.split is None and lk.rooms == {}
 
 
 async def test_the_overseer_may_end_a_group_and_leaves_working_ones_alone(monkeypatch: Any) -> None:
@@ -222,6 +241,15 @@ async def test_the_overseer_may_end_a_group_and_leaves_working_ones_alone(monkey
 
     model = Model()
     overseer = Overseer(groups, model, events)  # type: ignore[arg-type]
+    # A group that has only just been made has nobody in it yet, and that is not a
+    # reason to end it: its students are on their way. It is not shown as empty.
+    model.answer = {"end": ["Again"], "why": "nobody is in it"}
+    assert await overseer.look() == []
+    assert '"Again"' not in model.shown and "Try this one." in model.shown
+    # Later, a group with no students is one nobody came to, or everybody left.
+    for group in groups._groups:
+        group.made_at -= 3 * 60
+    model.answer = {"end": [], "why": "both are working"}
     assert await overseer.look() == []
     assert '"Again" (3 min in, 0 students)' in model.shown and "Try this one." in model.shown
     model.answer = {"end": ["again", "No such group"], "why": "nobody is in it"}
@@ -302,3 +330,137 @@ async def test_only_staff_are_told_who_may_be_taken_aside_and_why() -> None:
     # A student's snapshot has no asks; a helper's has.
     assert events.snapshot("bo")["asks"] == [] and events.snapshot("hana")["asks"]
     asking.cancel()
+
+
+class _GroupRoom(PretendRoom):
+    """A group's own room, as its lecturer has it: the metadata is what LiveKit holds,
+    and a change to it is told to whoever is listening."""
+
+    def __init__(self, lk: _LiveKit, name: str) -> None:
+        super().__init__()
+        self.name = name  # type: ignore[misc]
+        self._lk = lk
+
+    @property
+    def metadata(self) -> str:
+        return self._lk.rooms.get(self.name, "")
+
+    def changed(self) -> None:
+        self.handlers["room_metadata_changed"]()
+
+
+def link_to(lk: _LiveKit, room_name: str, **how: Any) -> tuple[GroupLink, ClassEvents, _GroupRoom]:
+    room = _GroupRoom(lk, room_name)
+    events = ClassEvents(room)  # type: ignore[arg-type]
+    how = {"private": False, "students": lambda: 2, **how}
+    link = GroupLink(room, events, lk=lk, **how)  # type: ignore[arg-type]
+    return link, events, room
+
+
+async def test_a_group_and_the_main_class_talk_through_the_groups_room(monkeypatch: Any) -> None:
+    """Both ends of it, with LiveKit between them: the group's lecturer says it is
+    here and how it is going, the main class calls it back, and it says it has ended."""
+    monkeypatch.setattr("lecturer.room.groups.WATCH_SECONDS", 0.02)
+    monkeypatch.setattr("lecturer.room.groups.REPORT_SECONDS", 0.02)
+    groups, events, lk, _ = make(*CLASS)
+    await groups.open(SPLIT, [])
+    first, second = events.split["groups"]  # type: ignore[index]
+    link, its_events, its_room = link_to(lk, first["room"])
+    other, _, _ = link_to(lk, second["room"])
+
+    # It says it is here before any student is, and that is not written over what
+    # the room was made with: which class it is a group of.
+    link.register()
+    await link.report()
+    await other.report()
+    meta = json.loads(lk.rooms[first["room"]])
+    assert meta[GROUP_OF] == "class-1" and meta["status"]["phase"] == "waiting"
+    assert meta["status"]["students"] == 2 and meta["status"]["minutes_in"] == 0
+    # So a group that has been waiting a long time for its students is not taken for
+    # one that has no lecturer.
+    for group in groups._groups:
+        group.made_at -= 60
+    await until(lambda: all(r.get("phase") == "waiting" for r in groups.reports()))
+    await asyncio.sleep(0.1)
+    assert not any(g["ended"] for g in events.split["groups"])  # type: ignore[index]
+
+    # Teaching begins, and what its lecturer says is reported as it goes.
+    await its_events.emit({"type": "phase", "phase": "teaching"})
+    link.begin()
+    await its_events.emit({"type": "say", "id": "1", "text": "Look at this pair again."})
+    await until(lambda: groups.reports()[0].get("last_said") == ["Look at this pair again."])
+    assert groups.reports()[0]["phase"] == "teaching" and not link.called_back.is_set()
+
+    # The main class calls it back. It sees that, says it has ended, and the main
+    # class reads that it has.
+    closing = asyncio.create_task(groups.close("again"))
+    await until(lambda: json.loads(lk.rooms[first["room"]]).get("close") is True)
+    its_room.changed()
+    assert link.called_back.is_set()
+    # Its own next report may write over `close`. It has been called back all the same.
+    lk.rooms[first["room"]] = json.dumps({GROUP_OF: "class-1"})
+    its_room.changed()
+    assert link.called_back.is_set()
+    await its_events.emit({"type": "phase", "phase": "ended"})
+    await link.ended()
+    await closing
+    await until(lambda: events.split["groups"][0]["ended"])  # type: ignore[index]
+    assert groups.open_now  # the other group is still going
+    assert json.loads(lk.rooms[first["room"]])["status"]["phase"] == "ended"
+    await link.close()
+    await other.close()
+    await groups.shut()
+
+
+async def test_a_group_never_reported_from_has_no_lecturer(monkeypatch: Any) -> None:
+    monkeypatch.setattr("lecturer.room.groups.WATCH_SECONDS", 0.02)
+    groups, events, lk, _ = make(*CLASS)
+    await groups.open(SPLIT, [])
+    first, _ = events.split["groups"]  # type: ignore[index]
+    link, _, _ = link_to(lk, first["room"])
+    await link.report()
+    for group in groups._groups:
+        group.made_at -= 60
+    await until(lambda: events.split["groups"][1]["ended"])  # type: ignore[index]
+    assert not events.split["groups"][0]["ended"]  # type: ignore[index]
+    await groups.shut()
+
+
+async def test_a_private_group_reports_only_that_it_is_going_and_keeps_who_may_join() -> None:
+    (aside,) = parse_steps("split: one ada 4 | A word = Go through the last step with them")
+    groups, events, lk, room = make(*CLASS)
+    asking = asyncio.create_task(groups.aside(aside, []))
+    await until(lambda: bool(events.asks))
+    reply = json.dumps({"action": "answer", "id": events.asks[0]["id"], "ok": True})
+    await room.local_participant.rpc["ch.split"](
+        SimpleNamespace(caller_identity="hugo", payload=reply)
+    )
+    assert await asking == ""
+    name = events.split["groups"][0]["room"]  # type: ignore[index]
+    link, its_events, _ = link_to(lk, name, private=True)
+    await its_events.emit({"type": "say", "id": "1", "text": "Just the two of us, then."})
+    link.begin()
+    await link.ended()
+    meta = json.loads(lk.rooms[name])
+    assert meta["status"] == {"phase": "waiting"}
+    # Who alone may join it is still there for the web app to check.
+    assert meta["only"] == ["ada"] and meta[GROUP_OF] == "class-1"
+    await link.close()
+    await groups.shut()
+
+
+async def test_a_pause_is_time_in_groups_by_what_it_is_not_by_its_words() -> None:
+    """A thinking pause that happens to be worded as time in groups is shown is still a
+    thinking pause: with no groups open, it runs for its time."""
+    events = ClassEvents(PretendRoom())  # type: ignore[arg-type]
+    decider = VoiceDecider(PretendVoice(), events, gap_ms=0, pause_scale=0.1)  # type: ignore[arg-type]
+    decider.groups = SimpleNamespace(open_now=False)  # type: ignore[assignment]
+    ends: list[dict[str, Any]] = []
+    decider.listeners.append(
+        lambda what, _, info: ends.append(info) if what == "pause.end" else None
+    )
+    voice = asyncio.create_task(decider.run())
+    decider.enqueue_steps(parse_steps(f"pause: 2 {IN_GROUPS}"), source="script")
+    await asyncio.wait_for(decider.wait_until_idle(), 5)
+    voice.cancel()
+    assert ends[0]["waited"] >= 0.15 and not ends[0]["early"]

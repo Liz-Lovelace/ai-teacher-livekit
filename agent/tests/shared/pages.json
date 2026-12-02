@@ -25,6 +25,13 @@
    "slide": 1,
    "ink": {},
    "marks": {},
+   "pointer": {},
+   "sound": {
+    "src": null,
+    "plays": 0
+   },
+   "steps": {},
+   "seen": {},
    "screen": {
     "on": false,
     "tabs": [],
@@ -39,13 +46,17 @@
    "speaker": null,
    "paused": false
   },
-  "polls": []
+  "polls": [],
+  "split": null,
+  "asks": [],
+  "group": null
  },
  "events": [
   {
    "type": "plan",
    "segment": "pages",
    "title": "Going back to a page",
+   "calculator": false,
    "seq": 1
   },
   {
@@ -293,6 +304,13 @@
    "slide": 1,
    "ink": {},
    "marks": {},
+   "pointer": {},
+   "sound": {
+    "src": null,
+    "plays": 0
+   },
+   "steps": {},
+   "seen": {},
    "screen": {
     "on": false,
     "tabs": [],
@@ -307,6 +325,9 @@
    "speaker": null,
    "paused": false
   },
-  "polls": []
+  "polls": [],
+  "split": null,
+  "asks": [],
+  "group": null
  }
 }

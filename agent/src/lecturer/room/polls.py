@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from livekit import rtc
 
-from .floor import person_of
+from .people import person_of
 
 if TYPE_CHECKING:
     from .events import ClassEvents
@@ -79,7 +79,7 @@ class Polls:
         self._room.local_participant.register_rpc_method("ch.vote", self._on_vote)
 
     def voters(self) -> set[str]:
-        """Who has voted in the open poll, as people (`floor.person_of`)."""
+        """Who has voted in the open poll, as people (`people.person_of`)."""
         return set(self._votes)
 
     def _counts(self) -> list[int]:
