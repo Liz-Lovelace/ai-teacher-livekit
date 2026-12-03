@@ -103,6 +103,9 @@ NO_WRITER = (
 )
 STARTERS = ("say", "pause", "title", "clear")  # steps that begin a new utterance
 MAX_SAYS = 8  # a turn is cut off after this many `say` lines, to stay quick to change
+# Pictures of slides kept in the conversation with the writer. (A request may hold 100
+# pictures at most, for some models.)
+MOST_PICTURES = 60
 
 
 ADDRESS = re.compile(r"https?://[^\s<>\"'`]+")
@@ -760,14 +763,7 @@ class Teacher:
         for line in chat:
             line.shown = True
         content: Any = update
-        old_images = []
-        if self._shown_pictures != shown_before:
-            # The conversation keeps each written update. Only pictures of the
-            # currently visible steps need to remain in the model's context.
-            for msg in self._messages:
-                if isinstance(msg["content"], list):
-                    old_images.append((msg, msg["content"]))
-                    msg["content"] = msg["content"][-1]["text"]
+        old_images = self._forget_pictures(len(pictures))
         if pictures:
             content = []
             for n, at, png in pictures:
@@ -845,6 +841,35 @@ class Teacher:
                 self._read_script()
         else:
             self._empty = 0
+
+    def _forget_pictures(self, coming: int) -> list[tuple[dict[str, Any], Any]]:
+        """Take the older pictures of slides out of the conversation, if `coming` more
+        would make too many. Returns the messages changed, as they were.
+
+        A picture stays in the message it was first shown with. Taking one out
+        changes a message the model's service has already stored, and everything
+        after that message is then stored again, at the full price. With a picture
+        taken out at every change of slide, that was most of what a class with
+        slides cost. So nothing is taken out until there are many, and then the older
+        half goes at once, which costs one such storing.
+        """
+
+        def pictures(msg: dict[str, Any]) -> int:
+            parts = msg["content"] if isinstance(msg["content"], list) else []
+            return sum(1 for part in parts if part.get("type") != "text")
+
+        count = sum(pictures(msg) for msg in self._messages)
+        if count + coming <= MOST_PICTURES:
+            return []
+        changed = []
+        for msg in self._messages:
+            if count + coming <= MOST_PICTURES // 2:
+                break
+            if pictures(msg):
+                count -= pictures(msg)
+                changed.append((msg, msg["content"]))
+                msg["content"] = msg["content"][-1]["text"]
+        return changed
 
     def _take_back(self) -> list[Utterance]:
         """Take back what was written and not yet begun, and wind the reader back."""

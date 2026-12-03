@@ -491,8 +491,29 @@ async def test_the_writer_sees_a_designed_slide_once_for_each_step(monkeypatch: 
     assert "step 1 words" in texts[1] and "step 2 words" in texts[3]
     assert "slug (the iron slug, with the arrow under it)" in texts[1]
     assert "coil [not on it at this step]" in texts[1]
-    # Keep the written updates, while only the latest visible step occupies image context.
-    assert sum(isinstance(msg["content"], list) for msg in teacher._messages) == 1
+    # Each picture stays in the message it was shown with: taking one out would change
+    # a message the model's service has already stored.
+    assert sum(isinstance(msg["content"], list) for msg in teacher._messages) == 2
+
+
+def test_old_pictures_leave_the_conversation_rarely_and_several_at_once(monkeypatch: Any) -> None:
+    from lecturer.teaching import teacher as teaching
+
+    monkeypatch.setattr(teaching, "MOST_PICTURES", 4)
+    teacher, _, _ = make([])
+    picture = {"type": "image_url", "image_url": {"url": "data:"}}
+    for n in range(4):
+        content = [{"type": "text", "text": f"Slide {n}:"}, picture, {"type": "text", "text": "up"}]
+        teacher._messages += [
+            {"role": "user", "content": content},
+            {"role": "assistant", "content": "say: On we go."},
+        ]
+    assert teacher._forget_pictures(0) == []  # as many as may be kept: nothing is touched
+    changed = teacher._forget_pictures(1)
+    # One more would be too many, so the older ones go together, down to half.
+    assert [msg["content"] for msg in teacher._messages[:6:2]] == ["up", "up", "up"]
+    assert isinstance(teacher._messages[6]["content"], list)
+    assert len(changed) == 3 and all(isinstance(was, list) for _, was in changed)
 
 
 def test_writer_describes_fixed_panes_and_labels_both_pictures(monkeypatch: Any) -> None:
