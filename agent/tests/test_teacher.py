@@ -516,6 +516,18 @@ def test_old_pictures_leave_the_conversation_rarely_and_several_at_once(monkeypa
     assert len(changed) == 3 and all(isinstance(was, list) for _, was in changed)
 
 
+async def test_the_writer_is_told_when_a_step_inside_its_words_could_not_be_done() -> None:
+    teacher, writer, decider = make(
+        [
+            ["at: 1", "say: Look at this [mark: box nothing] line.", "pause: 1"],
+            ["say: On we go.", "end:"],
+        ]
+    )
+    await run(teacher, decider)
+    assert "Look at this line." in teacher._said  # the words were still said
+    assert "Inside a `say` you wrote [mark: box nothing]" in writer.shown[1]
+
+
 def test_writer_describes_fixed_panes_and_labels_both_pictures(monkeypatch: Any) -> None:
     teacher, _, _ = make([])
     stage = teacher._events.stage
@@ -544,3 +556,22 @@ def test_writer_describes_fixed_panes_and_labels_both_pictures(monkeypatch: Any)
     text = teacher._stage_text()
     assert "loaded but not on the stage: slide 1" in text
     assert "showing: slide 2" in text and "showing: slide 3" in text
+
+
+async def test_the_model_that_sorts_messages_is_told_what_is_on_the_screen() -> None:
+    teacher, _, _ = make([])
+    stage = teacher._events.stage
+    slides = [{"title": "Where the curves meet", "items": [], "areas": {}}]
+    stage.apply({"type": "slides.load", "deck": {"id": "d", "title": "D", "slides": slides}})
+    stage.apply({"type": "stage.show", "rows": [[{"source": "slides"}]]})
+    asked: list[str] = []
+
+    class Decisions:
+        async def ask_many(self, questions: list[str]) -> list[float | None]:
+            asked.extend(questions)
+            return [0.9, 0.0]
+
+    teacher._decisions = Decisions()  # type: ignore[assignment]
+    teacher.on_chat("a", "why is the red line steeper?")
+    await until(lambda: bool(asked))
+    assert 'On the screen is a slide, "Where the curves meet"' in asked[0]
